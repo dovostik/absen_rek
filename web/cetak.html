@@ -17,7 +17,8 @@
 </head>
 <body>
   <div class="toolbar">
-    <button id="btnCetak">Cetak / Simpan PDF</button>
+    <button id="btnPdf">Unduh PDF</button>
+    <button id="btnCetak" style="background:#fff">Cetak</button>
     <span class="info" id="info">Memuat…</span>
   </div>
   <main id="isi"></main>
@@ -26,6 +27,8 @@
     import { ambilBahanRekap, sb, MODE_DEMO } from './js/data.js';
     import { htmlRekap, htmlRekapFee, htmlSlip, cssHalaman } from './js/cetak.js';
     import { teksPeriode } from './js/rekap.js';
+    import { unduhPdf } from './js/pdf.js';
+    let bahanPdf = null;
 
     const q = new URLSearchParams(location.search);
     const jenis = ['slip', 'fee', 'slipfee'].includes(q.get('jenis')) ? q.get('jenis') : 'rekap';
@@ -44,11 +47,25 @@
       document.getElementById('halaman').textContent = cssHalaman(jenis === 'slipfee' ? 'slip' : jenis, bahan.setting);
       document.getElementById('isi').innerHTML = jenis === 'rekap' ? htmlRekap(bahan) : jenis === 'fee' ? htmlRekapFee(bahan) : htmlSlip(bahan, { hanyaFee: jenis === 'slipfee' });
       document.title = `${{ rekap: 'Rekap', fee: 'Rekap Bantuan Transport', slip: 'Slip', slipfee: 'Slip Bantuan Transport' }[jenis]} ${bahan.kategori.nama} ${teksPeriode(bahan.periode)}`;
-      info.textContent = `${{ rekap: 'Rekap absen (A4 landscape)', fee: 'Rekap bantuan transport (A4 portrait)', slip: 'Slip per orang', slipfee: 'Slip bantuan transport (K3/3)' }[jenis]} · ${bahan.kategori.nama} · ${teksPeriode(bahan.periode)}`;
-      if (q.has('auto')) setTimeout(() => print(), 300);
+      info.textContent = `${{ rekap: 'Rekap absen (A4 landscape)', fee: 'Rekap bantuan transport (A4 landscape)', slip: 'Slip per orang', slipfee: 'Slip bantuan transport (K3/3)' }[jenis]} · ${bahan.kategori.nama} · ${teksPeriode(bahan.periode)}`;
+      bahanPdf = { jenis, setting: bahan.setting, namaFile: document.title };
+      info.textContent += jenis.startsWith('slip')
+        ? ` · PDF ${bahan.setting?.slip_kertas?.lebar_mm || 241}×${bahan.setting?.slip_kertas?.tinggi_mm || 93} mm`
+        : ' · PDF A4 landscape';
+      if (q.has('auto')) setTimeout(buatPdf, 300);
     } catch (e) {
       info.textContent = 'Gagal: ' + e.message;
     }
+    async function buatPdf() {
+      if (!bahanPdf) return;
+      const tombol = document.getElementById('btnPdf');
+      const teks = tombol.textContent; tombol.disabled = true;
+      try {
+        await unduhPdf({ ...bahanPdf, onProgres: (i, n) => { tombol.textContent = `Membuat PDF ${i}/${n}…`; } });
+      } catch (e) { alert('Gagal membuat PDF: ' + e.message); }
+      tombol.textContent = teks; tombol.disabled = false;
+    }
+    document.getElementById('btnPdf').onclick = buatPdf;
     document.getElementById('btnCetak').onclick = () => print();
   </script>
 </body>
