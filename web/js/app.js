@@ -96,7 +96,7 @@ function tampilkanApp() {
 // GL: persetujuan harian
 // ------------------------------------------------------------------
 const PILIHAN = [
-  ['hadir', 1, 'Hadir'], ['hadir', 0.5, '½ Hari'], ['off', 0, 'Off'],
+  ['hadir', 1, 'Hadir'], ['off', 0, 'Off'],
   ['izin', 0, 'Izin'], ['sakit', 0, 'Sakit'], ['alpa', 0, 'Alpa'], ['tolak', 0, 'Tolak'],
 ];
 
@@ -111,7 +111,7 @@ async function halPersetujuan(el) {
     <div class="kartu baris">
       <label>Tanggal <input type="date" id="tglGL" value="${hariIni()}"></label>
       <button id="btnMuat" class="tipis" style="color:var(--hijau2)">Muat</button>
-      <button id="btnSemua" class="kuning">Setujui semua yang masuk & pulang lengkap</button>
+      <button id="btnSemua" class="kuning">Setujui hadir semua yang IN & OUT lengkap</button>
     </div>
     <div id="daftarGL" class="daftar-gl"></div>
     <dialog id="dlgFoto"><img alt=""></dialog>`;
@@ -130,7 +130,7 @@ async function halPersetujuan(el) {
 }
 
 async function simpanPutusan(daftar, tanggal) {
-  const baris = daftar.map((d) => ({ ...d, tanggal, disetujui_oleh: saya.uid, disetujui_at: new Date().toISOString() }));
+  const baris = daftar.map((d) => ({ ...d, tanggal, otomatis: false, disetujui_oleh: saya.uid, disetujui_at: new Date().toISOString() }));
   cek(await sb.from('absen_harian').upsert(baris, { onConflict: 'karyawan_id,tanggal' }));
 }
 
@@ -176,6 +176,8 @@ async function muatPersetujuan(tanggal) {
     div.innerHTML = `
       <div class="kepala"><span class="nama">${k.wajah_foto_path ? `<img class="foto-daftar" data-foto="${esc(k.wajah_foto_path)}" alt="foto terdaftar" title="Foto wajah saat daftar HP">` : ''}${esc(k.nama)}</span><span class="kecil">${esc(k.kategori)} · ${esc(k.jabatan)}</span></div>
       <div class="jejak">${slot('Masuk', masuk)}${slot('Pulang', pulang)}</div>
+      ${h?.otomatis ? '<div class="kecil" style="color:var(--hijau2)"><b>✓ Hadir otomatis</b> — IN & OUT tepat waktu (toleransi 5 menit), tidak perlu persetujuan GL.</div>' : ''}
+      ${!h && masuk && pulang ? '<div class="kecil" style="color:#b45309"><b>Perlu persetujuan GL</b> — telat masuk / pulang cepat.</div>' : ''}
       ${ditolak.length ? `<div class="kecil">Ditolak sistem ${ditolak.length}×: ${ditolak.map((d) => `${jam(d.waktu_gps)} ${teksAlasan(d.alasan)}`).join(' ')}</div>` : ''}
       <div class="tombol-putus">${PILIHAN.map(([s, hk, t]) => {
         const dipilih = h && h.status === s && Number(h.hk) === hk;
@@ -730,11 +732,11 @@ async function halPengaturan(el) {
       <h3>Jam kerja</h3>
       <form id="sJam" class="baris">
         <label>Jam masuk <input type="time" name="masuk" value="${esc(jamKerja.masuk || '07:00')}"></label>
-        <label>Toleransi (menit, tidak dihitung telat) <input type="number" min="0" name="toleransi_menit" value="${jamKerja.toleransi_menit ?? 0}"></label>
+        <label>Toleransi (menit, masuk & pulang) <input type="number" min="0" name="toleransi_menit" value="${jamKerja.toleransi_menit ?? 0}"></label>
         <label>Jam pulang <input type="time" name="pulang" value="${esc(jamKerja.pulang || '16:00')}"></label>
         <button type="submit">Simpan</button>
       </form>
-      <p class="kecil">Crew yang absen masuk setelah jam masuk + toleransi tetap dihitung hadir, tapi dicatat telat (menit dihitung dari jam masuk). Absen pulang sebelum jam pulang dicatat "pulang cepat". Catatan telat muncul di kartu persetujuan GL, kolom Telat di rekap, dan baris "Terlambat" di slip.</p>
+      <p class="kecil">IN & OUT dalam toleransi → <b>hadir otomatis</b> tanpa persetujuan GL. Telat masuk atau pulang cepat melebihi toleransi → GL harus menyetujui; menit telat (dari jam masuk) dan pulang cepat (dari jam pulang) dicatat dan bisa dilihat crew di kiosk. Catatan telat muncul di kartu persetujuan GL, kolom Telat di rekap, dan baris "Terlambat" di slip.</p>
     </div>
     <div class="kartu">
       <h3>Ambang anti-curang</h3>

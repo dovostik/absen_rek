@@ -14,6 +14,7 @@ import '../layanan/sesi.dart';
 import '../layanan/wajah.dart';
 import 'pemindai.dart';
 import 'registrasi.dart';
+import 'rekap_crew.dart';
 import 'widget.dart';
 
 /// Kiosk absen nursery: tekan IN (masuk) atau OUT (pulang) → scan wajah →
@@ -105,10 +106,19 @@ class _LayarKioskState extends State<LayarKiosk> {
     final c = cocokkan(h.vektor, DataKiosk.i.template, minSkor: DataKiosk.i.minSkor, selisihMin: DataKiosk.i.selisihMin);
     if (c.karyawanId == null) {
       return _tampil(_HasilScan(fotoScan: path, judul: 'Wajah tidak dikenali', warna: Colors.red.shade700,
-          waktu: waktu, vektor: h.vektor,
+          waktu: waktu, vektor: _mode == 'rekap' ? null : h.vektor,
           keterangan: 'Belum registrasi? Minta GL meregistrasi wajah di menu. (skor ${c.skor.toStringAsFixed(2)})'), detik: 8);
     }
-    await _catat(DataKiosk.i.cari(c.karyawanId!)!, path, h.vektor, waktu);
+    final k = DataKiosk.i.cari(c.karyawanId!)!;
+    if (_mode == 'rekap') return _bukaRekap(k);
+    await _catat(k, path, h.vektor, waktu);
+  }
+
+  /// Rekapan hanya untuk wajah sendiri: dibuka setelah wajah dikenali
+  Future<void> _bukaRekap(KaryawanKiosk k) async {
+    setState(() { _mode = null; _kameraLepas = true; });
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => LayarRekapCrew(karyawan: k)));
+    if (mounted) setState(() { _kameraLepas = false; _aktif = true; });
   }
 
   /// Jenis absen sesuai tombol yang ditekan (IN = masuk, OUT = pulang).
@@ -317,7 +327,7 @@ class _LayarKioskState extends State<LayarKiosk> {
               else
                 PemindaiWajah(
                   aktif: _mode != null && _aktif && _hasil == null,
-                  teksJeda: _mode == null && _hasil == null ? 'Tekan IN untuk masuk\natau OUT untuk pulang' : null,
+                  teksJeda: _mode == null && _hasil == null ? 'Tekan IN untuk masuk, OUT untuk pulang,\natau REKAPAN untuk lihat kehadiran' : null,
                   onFoto: _onFoto,
                 ),
               if (_mode != null && _hasil == null && _aktif)
@@ -326,8 +336,9 @@ class _LayarKioskState extends State<LayarKiosk> {
                   child: Center(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                      decoration: BoxDecoration(color: _mode == 'masuk' ? _warnaIn : _warnaOut, borderRadius: BorderRadius.circular(24)),
-                      child: Text(_mode == 'masuk' ? 'IN · scan wajah untuk MASUK' : 'OUT · scan wajah untuk PULANG',
+                      decoration: BoxDecoration(color: _mode == 'masuk' ? _warnaIn : _mode == 'pulang' ? _warnaOut : _warnaRekap, borderRadius: BorderRadius.circular(24)),
+                      child: Text(_mode == 'masuk' ? 'IN · scan wajah untuk MASUK'
+                          : _mode == 'pulang' ? 'OUT · scan wajah untuk PULANG' : 'REKAPAN · scan wajah Anda',
                           style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
                     ),
                   ),
@@ -343,6 +354,7 @@ class _LayarKioskState extends State<LayarKiosk> {
 
   static const _warnaIn = Color(0xFF2E7D32);
   static const _warnaOut = Color(0xFFE65100);
+  static const _warnaRekap = Color(0xFF1565C0);
 
   /// Tombol IN (kiri bawah), OUT (kanan bawah), lalu Registrasi wajah di bawahnya.
   Widget _panelTombol() {
@@ -385,20 +397,42 @@ class _LayarKioskState extends State<LayarKiosk> {
           tombol('pulang', 'OUT', 'Pulang', Icons.logout, _warnaOut),
         ]),
         const SizedBox(height: 10),
-        SizedBox(
-          width: double.infinity,
-          height: 52,
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              side: const BorderSide(color: Colors.white54, width: 1.5),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        Row(children: [
+          Expanded(
+            child: SizedBox(
+              height: 52,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white54, width: 1.5),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: terkunci ? null : _bukaRegistrasi,
+                icon: const Icon(Icons.person_add),
+                label: const Text('Registrasi wajah', style: TextStyle(fontSize: 16)),
+              ),
             ),
-            onPressed: terkunci ? null : _bukaRegistrasi,
-            icon: const Icon(Icons.person_add),
-            label: const Text('Registrasi wajah', style: TextStyle(fontSize: 18)),
           ),
-        ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: SizedBox(
+              height: 52,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _warnaRekap,
+                  disabledBackgroundColor: _warnaRekap.withValues(alpha: .45),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: _mode == 'rekap' ? const BorderSide(color: Colors.white, width: 3) : BorderSide.none,
+                  ),
+                ),
+                onPressed: terkunci ? null : () => _pilihMode('rekap'),
+                icon: const Icon(Icons.calendar_month, color: Colors.white),
+                label: const Text('Rekapan', style: TextStyle(fontSize: 16, color: Colors.white)),
+              ),
+            ),
+          ),
+        ]),
       ]),
     );
   }
