@@ -150,12 +150,15 @@ class _LayarKioskState extends State<LayarKiosk> {
     );
     await Antrean.i.tambah(item);
     // Tampilkan hasil segera; pengiriman berjalan di belakang
+    final telat = jenis == 'masuk' ? DataKiosk.i.hitungTelat(waktu) : 0;
+    final teksTelat = telat > 0 ? 'TERLAMBAT $telat MENIT\n' : '';
     _tampil(_HasilScan(karyawan: k, fotoScan: lokal, judul: jenis == 'masuk' ? 'ABSEN MASUK' : 'ABSEN PULANG',
-        warna: jenis == 'masuk' ? Colors.green.shade700 : Colors.orange.shade800, waktu: waktu, keterangan: 'Mengirim…'));
+        warna: jenis == 'masuk' ? (telat > 0 ? Colors.amber.shade900 : Colors.green.shade700) : Colors.orange.shade800,
+        waktu: waktu, keterangan: '${teksTelat}Mengirim…'));
     await Antrean.i.kirim();
     if (!mounted || _hasil?.karyawan?.id != k.id) return;
     final hanyaVerifikasi = item.diterima == false && item.alasan.every((a) => a == 'wajah_belum_diverifikasi');
-    final ket = item.status == 'menunggu'
+    final ket = teksTelat + (item.status == 'menunggu'
         ? 'Tersimpan di HP — terkirim otomatis saat ada sinyal'
         : item.status == 'gagal'
             ? 'Gagal: ${item.pesan}'
@@ -163,7 +166,7 @@ class _LayarKioskState extends State<LayarKiosk> {
                 ? 'Tercatat ✓'
                 : hanyaVerifikasi
                     ? 'Tercatat — wajah baru, menunggu verifikasi GL'
-                    : 'DITOLAK: ${item.alasan.map(teksAlasan).join(', ')}';
+                    : 'DITOLAK: ${item.alasan.map(teksAlasan).join(', ')}');
     setState(() => _hasil = _HasilScan(karyawan: k, fotoScan: lokal, judul: _hasil!.judul,
         warna: item.diterima == false && !hanyaVerifikasi ? Colors.red.shade700 : _hasil!.warna,
         waktu: waktu, keterangan: ket));

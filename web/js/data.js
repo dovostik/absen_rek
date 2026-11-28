@@ -49,7 +49,7 @@ export async function ambilBahanRekap(periodeId, kodeKategori) {
   const semuaKaryawan = cek(await sb.from('absen_karyawan').select('*')
     .eq('kategori', kodeKategori).order('urutan').order('nama'));
   const harian = semuaKaryawan.length ? cek(await sb.from('absen_harian')
-    .select('karyawan_id,tanggal,status,hk')
+    .select('karyawan_id,tanggal,status,hk,telat_menit')
     .in('karyawan_id', semuaKaryawan.map((k) => k.id))
     .gte('tanggal', periode.mulai).lte('tanggal', periode.selesai)) : [];
   // Karyawan nonaktif tetap muncul kalau punya data di periode ini

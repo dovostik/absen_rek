@@ -1,6 +1,6 @@
 // Tata letak cetak: rekap absen (A4 landscape) & slip gaji per orang
 import { hitungRekap, teksPeriode, teksTempatTanggal, tglPanjang, angka, rupiah,
-         teksTidakMasuk, keDate, HARI } from './rekap.js';
+         teksTidakMasuk, teksTelat, keDate, HARI } from './rekap.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const uang = (n) => `<span class="rp">Rp</span><span class="nilai">${angka(n)}</span>`;
@@ -25,6 +25,7 @@ export function htmlRekap(bahan) {
       <td>${esc(b.nama)}</td>
       <td>${esc(b.jabatan)}</td>
       <td class="r b">${angka(b.hk)}</td>
+      <td class="c">${b.telat.length ? `${b.telat.length}x<br>${b.telatMenit}'` : '-'}</td>
       ${r.tanggal.map((t) => `<td class="c sel${b.sel[t] === 'off' ? ' off' : ''}">${b.sel[t]}</td>`).join('')}
       ${thp ? `<td class="uang">${uang(b.thp)}</td>` : ''}
     </tr>`).join('');
@@ -63,12 +64,13 @@ export function htmlRekap(bahan) {
           <th rowspan="2" class="nama">Nama Karyawan</th>
           <th rowspan="2" class="jab">Jabatan</th>
           <th rowspan="2" class="hk">Kehadiran</th>
+          <th rowspan="2" class="telat">Telat</th>
           <th colspan="${n}">${esc(teksPeriode(periode))}</th>
           ${thp ? '<th rowspan="2" class="thp">THP</th>' : ''}
         </tr>
         <tr>${kepalaTgl}</tr>
         <tr class="sub">
-          <th></th><th class="kiri">Karyawan Harian</th><th></th><th>Hari Masuk</th>
+          <th></th><th class="kiri">Karyawan Harian</th><th></th><th>Hari Masuk</th><th>kali / mnt</th>
           ${kepalaHari}
           ${thp ? '<th>Berdasar Hari Masuk</th>' : ''}
         </tr>
@@ -76,7 +78,7 @@ export function htmlRekap(bahan) {
       <tbody>${baris}</tbody>
       <tfoot>
         <tr>
-          <td colspan="${4 + n}" class="catatan">${esc(catatan)}</td>
+          <td colspan="${5 + n}" class="catatan">${esc(catatan)}</td>
           ${thp ? `<td class="uang b">${uang(r.totalThp)}</td>` : ''}
         </tr>
       </tfoot>
@@ -126,6 +128,7 @@ export function htmlSlip(bahan) {
     notes: [
       `Masuk kerja <span class="jarak">${angka(b.hk)}</span> Hari`,
       `Tidak masuk → Tgl. ${esc(teksTidakMasuk(b.tidakMasuk))}`,
+      ...(b.telat.length ? [`Terlambat → Tgl. ${esc(teksTelat(b.telat))}`] : []),
     ],
     thp: b.thp,
     tempatTanggal,

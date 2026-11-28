@@ -45,7 +45,8 @@ for (const k of karyawan) {
   const p = k.kategori === 'HAJAK' ? periode[0] : periode[1];
   for (const t of rentangTanggal(p.mulai, p.selesai)) {
     const libur = off[k.id].includes(t);
-    harian.push({ karyawan_id: k.id, tanggal: t, status: libur ? 'off' : 'hadir', hk: libur ? 0 : 1 });
+    harian.push({ karyawan_id: k.id, tanggal: t, status: libur ? 'off' : 'hadir', hk: libur ? 0 : 1,
+      telat_menit: !libur && k.id === 'k1' && (t === '2026-09-03' || t === '2026-09-10') ? (t.endsWith('03') ? 15 : 5) : 0 });
   }
 }
 

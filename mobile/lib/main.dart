@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
 import 'layanan/antrean.dart';
+import 'layanan/data_kiosk.dart';
 import 'layanan/sesi.dart';
 import 'layar/beranda.dart';
 import 'layar/kiosk.dart';
@@ -140,6 +141,10 @@ class _AkarState extends State<Akar> with WidgetsBindingObserver {
       if (email != null && sandi != null) {
         await Sesi.aturModeKiosk(email, sandi, p.nama);
         _akunKiosk = p.nama;
+        // Daftarkan HP ini sebagai kiosk otomatis (tidak perlu langkah terpisah)
+        try {
+          await DataKiosk.i.daftarkanKiosk('Kiosk Nursery (${p.nama})');
+        } catch (_) {}
       } else {
         // Pembaruan dari versi lama: sandi belum tersimpan → login sekali lagi
         await Sesi.keluar();

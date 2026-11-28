@@ -67,6 +67,18 @@ class DataKiosk {
   // Hash PIN pengawas; bawaan = PIN 2580 (ganti di web → Pengaturan)
   String pinHash = sha256.convert(utf8.encode('absen-rek:2580')).toString();
 
+  String jamMasuk = '07:00';
+  int toleransiMenit = 0;
+
+  /// Menit terlambat (0 = tepat waktu) untuk waktu absen masuk (UTC).
+  int hitungTelat(DateTime waktuUtc) {
+    final wib = waktuUtc.toUtc().add(offsetWib);
+    final bagian = jamMasuk.split(':');
+    final masuk = DateTime.utc(wib.year, wib.month, wib.day, int.parse(bagian[0]), int.parse(bagian.length > 1 ? bagian[1] : '0'));
+    final selisih = wib.difference(masuk).inMinutes;
+    return selisih > toleransiMenit ? selisih : 0;
+  }
+
   bool cekPin(String pin) => sha256.convert(utf8.encode('absen-rek:$pin')).toString() == pinHash;
 
   Map<String, List<List<double>>> get template =>
@@ -84,6 +96,8 @@ class DataKiosk {
     selisihMin = (j['selisihMin'] as num?)?.toDouble() ?? selisihMin;
     kioskTerdaftar = j['kioskTerdaftar'];
     pinHash = j['pinHash'] ?? pinHash;
+    jamMasuk = j['jamMasuk'] ?? jamMasuk;
+    toleransiMenit = j['toleransiMenit'] ?? toleransiMenit;
   }
 
   Future<void> _simpan() async {
@@ -94,6 +108,8 @@ class DataKiosk {
       'selisihMin': selisihMin,
       'kioskTerdaftar': kioskTerdaftar,
       'pinHash': pinHash,
+      'jamMasuk': jamMasuk,
+      'toleransiMenit': toleransiMenit,
     }));
   }
 
@@ -161,6 +177,11 @@ class DataKiosk {
       }
       final pin = await sb.from('absen_setting').select('value').eq('key', 'kiosk_pin').maybeSingle();
       if (pin != null && pin['value']['hash'] is String) pinHash = pin['value']['hash'];
+      final jk = await sb.from('absen_setting').select('value').eq('key', 'jam_kerja').maybeSingle();
+      if (jk != null) {
+        jamMasuk = jk['value']['masuk'] ?? jamMasuk;
+        toleransiMenit = (jk['value']['toleransi_menit'] as num?)?.toInt() ?? toleransiMenit;
+      }
       final dev = await Sesi.deviceId();
       final p = await sb.from('absen_perangkat').select('aktif').eq('device_id', dev).maybeSingle();
       kioskTerdaftar = p != null && p['aktif'] == true;
@@ -186,7 +207,9 @@ class DataKiosk {
   }
 
   Future<void> daftarkanKiosk(String nama) async {
-    await sb.from('absen_perangkat').insert({'device_id': await Sesi.deviceId(), 'nama': nama});
+    final dev = await Sesi.deviceId();
+    final ada = await sb.from('absen_perangkat').select('device_id').eq('device_id', dev).maybeSingle();
+    if (ada == null) await sb.from('absen_perangkat').insert({'device_id': dev, 'nama': nama});
     kioskTerdaftar = true;
     await _simpan();
   }

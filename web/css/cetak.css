@@ -26,6 +26,7 @@ body { margin: 0; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; 
 .matriks th.jab { width: 22mm; }
 .matriks th.hk { width: 13mm; }
 .matriks th.thp { width: 26mm; }
+.matriks th.telat { width: 10mm; }
 .matriks th.tgl { width: 5.6mm; font-size: 7.5pt; }
 .matriks th.hari { font-size: 6pt; }
 .matriks th.minggu { color: #b00; }

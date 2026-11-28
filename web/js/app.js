@@ -121,7 +121,7 @@ async function halPersetujuan(el) {
   $('#btnSemua').onclick = () => aman(async () => {
     const lengkap = [...document.querySelectorAll('.orang[data-lengkap="1"][data-putus=""]')];
     if (!lengkap.length) return toast('Tidak ada yang perlu disetujui.');
-    await simpanPutusan(lengkap.map((o) => ({ karyawan_id: o.dataset.id, status: 'hadir', hk: 1 })), $('#tglGL').value);
+    await simpanPutusan(lengkap.map((o) => ({ karyawan_id: o.dataset.id, status: 'hadir', hk: 1, telat_menit: Number(o.dataset.telat || 0) })), $('#tglGL').value);
     toast(`${lengkap.length} orang disetujui hadir.`);
     muat();
   });
@@ -158,11 +158,13 @@ async function muatPersetujuan(tanggal) {
     div.dataset.id = k.id;
     div.dataset.lengkap = masuk && pulang ? '1' : '0';
     div.dataset.putus = h ? h.status : '';
+    div.dataset.telat = masuk?.telat_menit || 0;
     const slot = (judul, l) => `
       <div class="slot">
         ${l?.foto_path ? `<img data-foto="${esc(l.foto_path)}" alt="selfie">` : ''}
         <b>${judul}</b><br>${l ? jam(l.waktu_gps) : '<span class="kecil">belum absen</span>'}
         ${l ? `<br><a target="_blank" href="https://maps.google.com/?q=${l.lat},${l.lon}">peta</a>` : ''}
+        ${l?.telat_menit > 0 ? `<span class="label-kecil bahaya">telat ${l.telat_menit} mnt</span>` : ''}
         ${l?.skor_wajah != null ? `<span class="label-kecil">wajah ${Math.round(l.skor_wajah * 100)}%</span>` : ''}
         ${l?.area_blok ? `<span class="label-kecil">${esc(l.area_blok)}</span>` : ''}
         ${l?.via === 'kiosk' ? '<span class="label-kecil">kiosk</span>' : ''}
@@ -178,7 +180,8 @@ async function muatPersetujuan(tanggal) {
       }).join('')}</div>`;
     div.querySelectorAll('.tombol-putus button').forEach((b) => {
       b.onclick = () => aman(async () => {
-        await simpanPutusan([{ karyawan_id: k.id, status: b.dataset.s, hk: Number(b.dataset.hk) }], tanggal);
+        await simpanPutusan([{ karyawan_id: k.id, status: b.dataset.s, hk: Number(b.dataset.hk),
+          telat_menit: b.dataset.s === 'hadir' ? (masuk?.telat_menit || 0) : 0 }], tanggal);
         toast(`${k.nama}: ${b.textContent}`);
         muatPersetujuan(tanggal);
       });
@@ -473,26 +476,23 @@ async function halArea(el) {
 // Admin: pengguna & peran
 // ------------------------------------------------------------------
 async function halPengguna(el) {
-  const [pengguna, karyawan, perangkat] = await Promise.all([
+  const [pengguna, perangkat] = await Promise.all([
     sb.rpc('absen_daftar_pengguna').then(cek),
-    sb.from('absen_karyawan').select('id,nama').eq('aktif', true).order('nama').then(cek),
     sb.from('absen_perangkat').select('*').order('nama').then(cek),
   ]);
-  const namaK = new Map(karyawan.map((k) => [k.id, k.nama]));
   el.innerHTML = `
     <div class="kartu">
       <h3>Beri peran</h3>
       <form id="uForm" class="baris">
         <label>Email akun <input type="email" name="email" required></label>
         <label>Nama tampilan <input name="nama" required></label>
-        <label>Peran <select name="peran"><option value="karyawan">Karyawan</option><option value="gl">GL</option><option value="kiosk">HP Kiosk</option><option value="admin">Admin</option></select></label>
-        <label>Karyawan (untuk peran karyawan) <select name="karyawan"><option value="">—</option>${karyawan.map((k) => `<option value="${k.id}">${esc(k.nama)}</option>`).join('')}</select></label>
+        <label>Peran <select name="peran"><option value="gl">GL</option><option value="admin">Admin</option><option value="kiosk">Akun HP kiosk</option></select></label>
         <button type="submit">Simpan</button>
       </form>
       <p class="kecil">Pakai akun web GIS yang sudah ada. Karyawan tidak perlu akun — mereka absen dengan scan wajah di HP kiosk nursery, yang login memakai akun GL/admin.</p>
     </div>
-    <div class="kartu"><table class="data"><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Karyawan</th></tr></thead>
-    <tbody>${pengguna.map((p) => `<tr><td>${esc(p.nama)}</td><td>${esc(p.email)}</td><td>${esc(p.peran)}</td><td>${esc(namaK.get(p.karyawan_id) || '')}</td></tr>`).join('')}</tbody></table></div>
+    <div class="kartu"><table class="data"><thead><tr><th>Nama</th><th>Email</th><th>Peran</th></tr></thead>
+    <tbody>${pengguna.filter((p) => p.peran !== 'karyawan').map((p) => `<tr><td>${esc(p.nama)}</td><td>${esc(p.email)}</td><td>${esc({ gl: 'GL', admin: 'Admin', kiosk: 'Akun HP kiosk' }[p.peran] || p.peran)}</td></tr>`).join('')}</tbody></table></div>
     <div class="kartu">
       <h3>HP Kiosk di area kerja</h3>
       <form id="dForm" class="baris">
@@ -505,9 +505,7 @@ async function halPengguna(el) {
   $('#uForm').onsubmit = (e) => aman(async () => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    if (d.peran === 'karyawan' && !d.karyawan) throw new Error('Pilih karyawan untuk akun berperan karyawan.');
-    cek(await sb.rpc('absen_set_pengguna', { p_email: d.email, p_peran: d.peran, p_nama: d.nama,
-      p_karyawan: d.peran === 'karyawan' ? d.karyawan : null }));
+    cek(await sb.rpc('absen_set_pengguna', { p_email: d.email, p_peran: d.peran, p_nama: d.nama, p_karyawan: null }));
     toast('Peran disimpan'); halPengguna(el);
   });
   $('#dForm').onsubmit = (e) => aman(async () => {
@@ -542,6 +540,7 @@ async function halPengaturan(el) {
   ]);
   const s = Object.fromEntries(setRows.map((r) => [r.key, r.value]));
   const kertas = s.slip_kertas || {}; const wajah = s.ambang_wajah || {}; const gps = s.ambang_gps || {};
+  const jamKerja = s.jam_kerja || {};
   el.innerHTML = `
     <div class="kartu">
       <h3>Ukuran kertas slip (kertas karbon)</h3>
@@ -552,6 +551,15 @@ async function halPengaturan(el) {
         <button type="submit">Simpan</button>
       </form>
       <p class="kecil">Contoh continuous form ½ halaman: 241 × 140 mm (9,5 × 5,5 inci). Di dialog cetak pilih ukuran kertas yang sama & skala 100%.</p>
+    </div>
+    <div class="kartu">
+      <h3>Jam kerja</h3>
+      <form id="sJam" class="baris">
+        <label>Jam masuk <input type="time" name="masuk" value="${esc(jamKerja.masuk || '07:00')}"></label>
+        <label>Toleransi (menit, tidak dihitung telat) <input type="number" min="0" name="toleransi_menit" value="${jamKerja.toleransi_menit ?? 0}"></label>
+        <button type="submit">Simpan</button>
+      </form>
+      <p class="kecil">Crew yang absen masuk setelah jam masuk + toleransi tetap dihitung hadir, tapi dicatat telat (menit dihitung dari jam masuk). Catatan telat muncul di kartu persetujuan GL, kolom Telat di rekap, dan baris "Terlambat" di slip.</p>
     </div>
     <div class="kartu">
       <h3>PIN pengawas kiosk</h3>
@@ -595,6 +603,10 @@ async function halPengaturan(el) {
   $('#sKertas').onsubmit = (e) => aman(async () => {
     e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
     await simpanSetting('slip_kertas', { lebar_mm: +d.lebar_mm, tinggi_mm: +d.tinggi_mm, margin_mm: +d.margin_mm }); toast('Tersimpan');
+  });
+  $('#sJam').onsubmit = (e) => aman(async () => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    await simpanSetting('jam_kerja', { masuk: d.masuk, toleransi_menit: Number(d.toleransi_menit || 0) }); toast('Jam kerja disimpan');
   });
   $('#sPin').onsubmit = (e) => aman(async () => {
     e.preventDefault();
