@@ -44,6 +44,8 @@ class _LayarKioskState extends State<LayarKiosk> {
   Timer? _tutupHasil;
   Timer? _jam;
   DateTime _sekarang = DateTime.now();
+  bool _kameraLepas = false; // kamera dilepas saat pindah ke layar lain
+  bool _izinGpsSelesai = false; // kamera baru dinyalakan setelah dialog izin GPS selesai
 
   @override
   void initState() {
@@ -56,7 +58,9 @@ class _LayarKioskState extends State<LayarKiosk> {
     await DataKiosk.i.muatLokal();
     if (mounted) setState(() {});
     unawaited(PengenalWajah.i.siapkan());
+    // Minta izin satu per satu: GPS dulu, setelah selesai baru kamera.
     await GpsKiosk.i.mulai();
+    if (mounted) setState(() => _izinGpsSelesai = true);
     await DataKiosk.i.segarkan();
     await Antrean.i.kirim();
     if (mounted) setState(() {});
@@ -203,6 +207,7 @@ class _LayarKioskState extends State<LayarKiosk> {
       ),
     );
     if (!mounted) return;
+    if (pilih == 'reg' || pilih == 'riwayat') setState(() => _kameraLepas = true);
     switch (pilih) {
       case 'reg':
         await Navigator.push(context, MaterialPageRoute(builder: (_) => const LayarDaftarRegistrasi()));
@@ -218,7 +223,7 @@ class _LayarKioskState extends State<LayarKiosk> {
         widget.onKeluar();
         return;
     }
-    if (mounted) setState(() => _aktif = true);
+    if (mounted) setState(() { _aktif = true; _kameraLepas = false; });
   }
 
   Future<void> _daftarKiosk() async {
@@ -246,9 +251,7 @@ class _LayarKioskState extends State<LayarKiosk> {
     final belumAdaWajah = DataKiosk.i.template.isEmpty;
     final peringatan = DataKiosk.i.kioskTerdaftar == false
         ? 'HP ini belum terdaftar sebagai kiosk → Menu → Daftarkan HP ini'
-        : belumAdaWajah
-            ? 'Belum ada wajah terdaftar → Menu → Registrasi wajah'
-            : GpsKiosk.i.galat ?? (GpsKiosk.i.terakhir == null ? 'Menunggu sinyal GPS…' : null);
+        : GpsKiosk.i.galat ?? (GpsKiosk.i.terakhir == null ? 'Menunggu sinyal GPS…' : null);
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
@@ -283,7 +286,12 @@ class _LayarKioskState extends State<LayarKiosk> {
             ),
           Expanded(
             child: Stack(children: [
-              PemindaiWajah(aktif: _aktif && _hasil == null && !belumAdaWajah, onFoto: _onFoto),
+              if (!_izinGpsSelesai || _kameraLepas)
+                const Center(child: CircularProgressIndicator())
+              else if (belumAdaWajah)
+                _ajakRegistrasi()
+              else
+                PemindaiWajah(aktif: _aktif && _hasil == null, onFoto: _onFoto),
               if (_hasil != null) Positioned.fill(child: _kartuHasil(_hasil!)),
             ]),
           ),
@@ -291,6 +299,29 @@ class _LayarKioskState extends State<LayarKiosk> {
       ),
     );
   }
+
+  Widget _ajakRegistrasi() => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.face_retouching_natural, color: Colors.white70, size: 80),
+            const SizedBox(height: 16),
+            const Text('Belum ada wajah karyawan yang terdaftar.\nScan absen aktif setelah minimal satu wajah diregistrasi.',
+                textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 18)),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(260, 56)),
+              onPressed: () async {
+                setState(() => _kameraLepas = true);
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => const LayarDaftarRegistrasi()));
+                if (mounted) setState(() => _kameraLepas = false);
+              },
+              icon: const Icon(Icons.person_add),
+              label: const Text('Registrasi wajah sekarang', style: TextStyle(fontSize: 18)),
+            ),
+          ]),
+        ),
+      );
 
   Widget _kartuHasil(_HasilScan h) {
     final fotoDaftar = h.karyawan?.fotoLokal;

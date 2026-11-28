@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -43,6 +44,7 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
   int _frameOk = 0;
   String _petunjuk = 'Menyalakan kamera…';
   String? _galat;
+  int _frameGagal = 0;
 
   @override
   void initState() {
@@ -67,9 +69,20 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
       if (!mounted) return;
       setState(() => _kam = k);
       if (widget.aktif) await k.startImageStream(_olah);
+    } on CameraException catch (e) {
+      if (!mounted) return;
+      setState(() => _galat = e.code.contains('AccessDenied') || e.code.contains('Permission')
+          ? 'Izin kamera belum diberikan.'
+          : 'Kamera tidak bisa dibuka: ${e.description ?? e.code}');
     } catch (e) {
       if (mounted) setState(() => _galat = 'Kamera tidak bisa dibuka: $e');
     }
+  }
+
+  Future<void> _cobaLagi() async {
+    await _kam?.dispose();
+    setState(() { _kam = null; _galat = null; });
+    await _mulai();
   }
 
   Future<void> _lanjut() async {
@@ -92,19 +105,48 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
     if (mounted) setState(() {});
   }
 
+  /// Ubah frame kamera ke format NV21 yang dipahami ML Kit. CameraX di
+  /// sebagian HP mengirim 3 plane (YUV_420_888) walau diminta NV21.
   InputImage? _keInput(CameraImage img) {
-    final rot = InputImageRotationValue.fromRawValue(_desc!.sensorOrientation);
-    final fmt = InputImageFormatValue.fromRawValue(img.format.raw);
-    if (rot == null || fmt == null || img.planes.length != 1) return null;
+    final rot = InputImageRotationValue.fromRawValue(_desc!.sensorOrientation) ?? InputImageRotation.rotation270deg;
+    Uint8List bytes;
+    if (img.planes.length == 1) {
+      bytes = img.planes.first.bytes;
+    } else if (img.planes.length == 3) {
+      bytes = _yuv420keNv21(img);
+    } else {
+      return null;
+    }
     return InputImage.fromBytes(
-      bytes: img.planes.first.bytes,
+      bytes: bytes,
       metadata: InputImageMetadata(
         size: Size(img.width.toDouble(), img.height.toDouble()),
         rotation: rot,
-        format: fmt,
-        bytesPerRow: img.planes.first.bytesPerRow,
+        format: InputImageFormat.nv21,
+        bytesPerRow: img.width,
       ),
     );
+  }
+
+  static Uint8List _yuv420keNv21(CameraImage img) {
+    final w = img.width, h = img.height;
+    final out = Uint8List(w * h * 3 ~/ 2);
+    final y = img.planes[0], u = img.planes[1], v = img.planes[2];
+    var k = 0;
+    for (var r = 0; r < h; r++) {
+      out.setRange(k, k + w, y.bytes, r * y.bytesPerRow);
+      k += w;
+    }
+    final ps = u.bytesPerPixel ?? 1;
+    for (var r = 0; r < h ~/ 2; r++) {
+      for (var c = 0; c < w ~/ 2; c++) {
+        final iv = r * v.bytesPerRow + c * (v.bytesPerPixel ?? ps);
+        final iu = r * u.bytesPerRow + c * ps;
+        out[k++] = iv < v.bytes.length ? v.bytes[iv] : 128;
+        out[k++] = iu < u.bytes.length ? u.bytes[iu] : 128;
+      }
+    }
+    return out;
   }
 
   bool _poseCocok(double y) => switch (widget.pose) {
@@ -124,7 +166,11 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
     _sibuk = true;
     try {
       final input = _keInput(gambar);
-      if (input == null) return;
+      if (input == null) {
+        if (++_frameGagal > 20) _set('Format kamera tidak didukung (${gambar.planes.length} plane)');
+        return;
+      }
+      _frameGagal = 0;
       final daftar = await _detektor.processImage(input);
       if (!mounted) return;
       if (daftar.isEmpty) {
@@ -187,7 +233,29 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
   @override
   Widget build(BuildContext context) {
     final k = _kam;
-    if (_galat != null) return Center(child: Text(_galat!, style: const TextStyle(color: Colors.white)));
+    if (_galat != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.no_photography, color: Colors.white70, size: 64),
+            const SizedBox(height: 12),
+            Text(_galat!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 18)),
+            const SizedBox(height: 16),
+            FilledButton.icon(onPressed: _cobaLagi, icon: const Icon(Icons.refresh), label: const Text('Coba lagi')),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+              onPressed: () => Geolocator.openAppSettings(),
+              icon: const Icon(Icons.settings),
+              label: const Text('Buka pengaturan izin aplikasi'),
+            ),
+            const SizedBox(height: 8),
+            const Text('Di pengaturan: Izin → Kamera → Izinkan', style: TextStyle(color: Colors.white54)),
+          ]),
+        ),
+      );
+    }
     if (k == null || !k.value.isInitialized) return const Center(child: CircularProgressIndicator());
     return LayoutBuilder(builder: (context, c) {
       final lebar = c.maxWidth * 0.78;
