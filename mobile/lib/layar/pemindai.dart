@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
@@ -9,15 +10,20 @@ import 'package:material_ui/material_ui.dart';
 /// Syarat posisi kepala sebelum foto diambil.
 enum Pose { lurus, kiri, kanan }
 
-/// Kamera depan yang terus memantau wajah. Foto diambil otomatis ketika:
+/// Kamera depan yang memantau wajah dan mengambil foto otomatis ketika:
 /// tepat satu wajah, cukup dekat, posisi kepala sesuai, dan (opsional)
-/// orangnya berkedip — tanda wajah asli, bukan foto/print.
+/// lolos cek wajah asli.
+///
+/// Dua mode:
+/// - **Stream** (cepat): frame video dianalisis langsung; cek asli = kedip.
+/// - **Foto** (cadangan, semua HP): kalau frame video tidak bisa dibaca
+///   pendeteksi dalam 3 detik, kamera memotret beruntun dan setiap JPEG
+///   dianalisis; cek asli = toleh sedikit lalu kembali lurus.
 class PemindaiWajah extends StatefulWidget {
   final bool aktif;
-  final bool wajibKedip;
+  final bool wajibKedip; // = wajib cek wajah asli
   final Pose pose;
   final void Function(String pathFoto) onFoto;
-  final void Function(String petunjuk)? onPetunjuk;
 
   const PemindaiWajah({
     super.key,
@@ -25,7 +31,6 @@ class PemindaiWajah extends StatefulWidget {
     required this.onFoto,
     this.wajibKedip = true,
     this.pose = Pose.lurus,
-    this.onPetunjuk,
   });
 
   @override
@@ -35,16 +40,25 @@ class PemindaiWajah extends StatefulWidget {
 class _PemindaiWajahState extends State<PemindaiWajah> {
   CameraController? _kam;
   CameraDescription? _desc;
-  final _detektor = FaceDetector(
-    options: FaceDetectorOptions(enableClassification: true, performanceMode: FaceDetectorMode.fast, minFaceSize: 0.25),
+  final _detStream = FaceDetector(
+    options: FaceDetectorOptions(enableClassification: true, performanceMode: FaceDetectorMode.fast, minFaceSize: 0.2),
   );
+  final _detFoto = FaceDetector(
+    options: FaceDetectorOptions(enableClassification: true, performanceMode: FaceDetectorMode.fast, minFaceSize: 0.15),
+  );
+
+  bool _modeFoto = false;
   bool _sibuk = false;
   bool _mengambil = false;
+  bool _loopFotoJalan = false;
   int _fazaKedip = 0; // 0 belum lihat mata terbuka, 1 terbuka, 2 tertutup, 3 kedip selesai
+  bool _sudahToleh = false; // cek asli di mode foto
   int _frameOk = 0;
+  int _frameTerbaca = 0;
+  String? _galatTerakhir;
+  Timer? _cekStream;
   String _petunjuk = 'Menyalakan kamera…';
   String? _galat;
-  int _frameGagal = 0;
 
   @override
   void initState() {
@@ -55,8 +69,8 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
   @override
   void didUpdateWidget(PemindaiWajah old) {
     super.didUpdateWidget(old);
-    if (widget.aktif && !old.aktif) _lanjut();
     if (widget.pose != old.pose) _reset();
+    if (widget.aktif && !old.aktif) _lanjut();
   }
 
   Future<void> _mulai() async {
@@ -65,10 +79,12 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
       _desc = kamera.firstWhere((c) => c.lensDirection == CameraLensDirection.front, orElse: () => kamera.first);
       final k = CameraController(_desc!, ResolutionPreset.high, enableAudio: false, imageFormatGroup: ImageFormatGroup.nv21);
       await k.initialize();
-      await k.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      try {
+        await k.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      } catch (_) {}
       if (!mounted) return;
       setState(() => _kam = k);
-      if (widget.aktif) await k.startImageStream(_olah);
+      if (widget.aktif) await _jalankan();
     } on CameraException catch (e) {
       if (!mounted) return;
       setState(() => _galat = e.code.contains('AccessDenied') || e.code.contains('Permission')
@@ -81,78 +97,68 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
 
   Future<void> _cobaLagi() async {
     await _kam?.dispose();
-    setState(() { _kam = null; _galat = null; });
+    setState(() { _kam = null; _galat = null; _modeFoto = false; });
     await _mulai();
   }
 
-  Future<void> _lanjut() async {
-    final k = _kam;
-    if (k == null || k.value.isStreamingImages) return;
+  Future<void> _jalankan() async {
     _reset();
     _mengambil = false;
-    await k.startImageStream(_olah);
+    if (_modeFoto) {
+      _loopFoto();
+      return;
+    }
+    final k = _kam!;
+    try {
+      _frameTerbaca = 0;
+      await k.startImageStream(_olahStream);
+      // Kalau dalam 3 detik tidak ada frame yang terbaca → pindah ke mode foto
+      _cekStream?.cancel();
+      _cekStream = Timer(const Duration(seconds: 3), () async {
+        if (!mounted || _frameTerbaca > 0 || _mengambil) return;
+        await _keModeFoto();
+      });
+    } catch (e) {
+      _galatTerakhir = '$e';
+      await _keModeFoto();
+    }
+  }
+
+  Future<void> _keModeFoto() async {
+    _cekStream?.cancel();
+    final k = _kam;
+    if (k != null && k.value.isStreamingImages) {
+      try {
+        await k.stopImageStream();
+      } catch (_) {}
+    }
+    _modeFoto = true;
+    _reset();
+    _set('Hadapkan wajah ke kamera');
+    _loopFoto();
+  }
+
+  Future<void> _lanjut() async {
+    if (_kam == null) return;
+    await _jalankan();
   }
 
   void _reset() {
     _fazaKedip = 0;
+    _sudahToleh = false;
     _frameOk = 0;
   }
 
   void _set(String p) {
     if (_petunjuk == p) return;
     _petunjuk = p;
-    widget.onPetunjuk?.call(p);
     if (mounted) setState(() {});
-  }
-
-  /// Ubah frame kamera ke format NV21 yang dipahami ML Kit. CameraX di
-  /// sebagian HP mengirim 3 plane (YUV_420_888) walau diminta NV21.
-  InputImage? _keInput(CameraImage img) {
-    final rot = InputImageRotationValue.fromRawValue(_desc!.sensorOrientation) ?? InputImageRotation.rotation270deg;
-    Uint8List bytes;
-    if (img.planes.length == 1) {
-      bytes = img.planes.first.bytes;
-    } else if (img.planes.length == 3) {
-      bytes = _yuv420keNv21(img);
-    } else {
-      return null;
-    }
-    return InputImage.fromBytes(
-      bytes: bytes,
-      metadata: InputImageMetadata(
-        size: Size(img.width.toDouble(), img.height.toDouble()),
-        rotation: rot,
-        format: InputImageFormat.nv21,
-        bytesPerRow: img.width,
-      ),
-    );
-  }
-
-  static Uint8List _yuv420keNv21(CameraImage img) {
-    final w = img.width, h = img.height;
-    final out = Uint8List(w * h * 3 ~/ 2);
-    final y = img.planes[0], u = img.planes[1], v = img.planes[2];
-    var k = 0;
-    for (var r = 0; r < h; r++) {
-      out.setRange(k, k + w, y.bytes, r * y.bytesPerRow);
-      k += w;
-    }
-    final ps = u.bytesPerPixel ?? 1;
-    for (var r = 0; r < h ~/ 2; r++) {
-      for (var c = 0; c < w ~/ 2; c++) {
-        final iv = r * v.bytesPerRow + c * (v.bytesPerPixel ?? ps);
-        final iu = r * u.bytesPerRow + c * ps;
-        out[k++] = iv < v.bytes.length ? v.bytes[iv] : 128;
-        out[k++] = iu < u.bytes.length ? u.bytes[iu] : 128;
-      }
-    }
-    return out;
   }
 
   bool _poseCocok(double y) => switch (widget.pose) {
         Pose.lurus => y.abs() < 12,
-        Pose.kiri => y > 12 && y < 35,
-        Pose.kanan => y < -12 && y > -35,
+        Pose.kiri => y > 12 && y < 40,
+        Pose.kanan => y < -12 && y > -40,
       };
 
   String get _teksPose => switch (widget.pose) {
@@ -161,72 +167,185 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
         Pose.kanan => 'Toleh sedikit ke sisi sebaliknya',
       };
 
-  Future<void> _olah(CameraImage gambar) async {
-    if (_sibuk || _mengambil || !widget.aktif) return;
-    _sibuk = true;
-    try {
-      final input = _keInput(gambar);
-      if (input == null) {
-        if (++_frameGagal > 20) _set('Format kamera tidak didukung (${gambar.planes.length} plane)');
-        return;
-      }
-      _frameGagal = 0;
-      final daftar = await _detektor.processImage(input);
-      if (!mounted) return;
-      if (daftar.isEmpty) {
-        _reset();
-        return _set('Hadapkan wajah ke kamera');
-      }
-      if (daftar.length > 1) {
-        _reset();
-        return _set('Satu orang saja di depan kamera');
-      }
-      final w = daftar.first;
-      // lebar gambar setelah diputar (portrait) = sisi pendek frame
-      final lebar = gambar.width < gambar.height ? gambar.width : gambar.height;
-      if (w.boundingBox.width < lebar * 0.28) {
-        _reset();
-        return _set('Mendekat ke kamera');
-      }
-      final y = w.headEulerAngleY ?? 0;
-      final ki = w.leftEyeOpenProbability ?? -1, ka = w.rightEyeOpenProbability ?? -1;
-      final terbuka = ki > 0.6 && ka > 0.6;
-      final tertutup = ki >= 0 && ki < 0.25 && ka >= 0 && ka < 0.25;
+  /// Menilai satu deteksi. Mengembalikan true kalau foto boleh diambil.
+  bool _nilai(List<Face> daftar, double lebarGambar, {required bool modeFoto}) {
+    if (daftar.isEmpty) {
+      _frameOk = 0;
+      _set('Hadapkan wajah ke kamera');
+      return false;
+    }
+    if (daftar.length > 1) {
+      _reset();
+      _set('Satu orang saja di depan kamera');
+      return false;
+    }
+    final w = daftar.first;
+    if (w.boundingBox.width < lebarGambar * 0.25) {
+      _frameOk = 0;
+      _set('Mendekat ke kamera');
+      return false;
+    }
+    final y = w.headEulerAngleY ?? 0;
+    final ki = w.leftEyeOpenProbability ?? 1, ka = w.rightEyeOpenProbability ?? 1;
+    final terbuka = ki > 0.5 && ka > 0.5;
+    final tertutup = ki < 0.25 && ka < 0.25;
 
-      if (widget.wajibKedip && _fazaKedip < 3) {
+    if (widget.wajibKedip) {
+      if (modeFoto) {
+        // Foto beruntun jarang menangkap kedipan → cek asli dengan toleh lalu lurus
+        if (y.abs() > 18) _sudahToleh = true;
+        if (!_sudahToleh) {
+          _set('Tolehkan kepala sedikit, lalu kembali lurus');
+          return false;
+        }
+      } else if (_fazaKedip < 3) {
         if (_fazaKedip == 0 && terbuka) _fazaKedip = 1;
         if (_fazaKedip == 1 && tertutup) _fazaKedip = 2;
         if (_fazaKedip == 2 && terbuka) _fazaKedip = 3;
-        return _set(_fazaKedip == 0 ? 'Buka mata, lihat kamera' : 'Kedipkan mata');
+        _set(_fazaKedip == 0 ? 'Buka mata, lihat kamera' : 'Kedipkan mata');
+        return false;
       }
-      if (!_poseCocok(y)) {
-        _frameOk = 0;
-        return _set(_teksPose);
+    }
+    if (!_poseCocok(y)) {
+      _frameOk = 0;
+      _set(_teksPose);
+      return false;
+    }
+    if (!terbuka) {
+      _set('Buka mata');
+      return false;
+    }
+    _frameOk++;
+    _set('Tahan…');
+    return modeFoto ? true : _frameOk >= 2;
+  }
+
+  // ---------------- mode stream ----------------
+  /// Frame kamera → NV21 rapat (tanpa padding baris) untuk ML Kit.
+  InputImage? _keInput(CameraImage img) {
+    final rot = InputImageRotationValue.fromRawValue(_desc!.sensorOrientation) ?? InputImageRotation.rotation270deg;
+    final w = img.width, h = img.height;
+    final out = Uint8List(w * h * 3 ~/ 2);
+    if (img.planes.length == 1) {
+      final p = img.planes.first;
+      final stride = p.bytesPerRow;
+      if (stride == w && p.bytes.length >= out.length) {
+        out.setRange(0, out.length, p.bytes);
+      } else {
+        // Salin baris Y lalu baris VU dengan mengabaikan padding
+        for (var r = 0; r < h + h ~/ 2; r++) {
+          final src = r * stride;
+          if (src + w > p.bytes.length) return null;
+          out.setRange(r * w, r * w + w, p.bytes, src);
+        }
       }
-      if (!terbuka) return _set('Buka mata');
-      _frameOk++;
-      _set('Tahan…');
-      if (_frameOk >= 2) await _ambil();
-    } catch (_) {
-      // abaikan frame gagal
+    } else if (img.planes.length == 3) {
+      final yp = img.planes[0], u = img.planes[1], v = img.planes[2];
+      var k = 0;
+      for (var r = 0; r < h; r++) {
+        out.setRange(k, k + w, yp.bytes, r * yp.bytesPerRow);
+        k += w;
+      }
+      final psU = u.bytesPerPixel ?? 1, psV = v.bytesPerPixel ?? 1;
+      for (var r = 0; r < h ~/ 2; r++) {
+        for (var c = 0; c < w ~/ 2; c++) {
+          final iv = r * v.bytesPerRow + c * psV;
+          final iu = r * u.bytesPerRow + c * psU;
+          out[k++] = iv < v.bytes.length ? v.bytes[iv] : 128;
+          out[k++] = iu < u.bytes.length ? u.bytes[iu] : 128;
+        }
+      }
+    } else {
+      return null;
+    }
+    return InputImage.fromBytes(
+      bytes: out,
+      metadata: InputImageMetadata(
+        size: Size(w.toDouble(), h.toDouble()),
+        rotation: rot,
+        format: InputImageFormat.nv21,
+        bytesPerRow: w,
+      ),
+    );
+  }
+
+  Future<void> _olahStream(CameraImage gambar) async {
+    if (_sibuk || _mengambil || !widget.aktif || _modeFoto) return;
+    _sibuk = true;
+    try {
+      final input = _keInput(gambar);
+      if (input == null) return;
+      final daftar = await _detStream.processImage(input);
+      _frameTerbaca++;
+      if (!mounted) return;
+      final lebar = (gambar.width < gambar.height ? gambar.width : gambar.height).toDouble();
+      if (_nilai(daftar, lebar, modeFoto: false)) {
+        _mengambil = true;
+        _cekStream?.cancel();
+        final k = _kam!;
+        await k.stopImageStream();
+        HapticFeedback.mediumImpact();
+        final foto = await k.takePicture();
+        widget.onFoto(foto.path);
+      }
+    } catch (e) {
+      _galatTerakhir = '$e';
     } finally {
       _sibuk = false;
     }
   }
 
-  Future<void> _ambil() async {
-    _mengambil = true;
-    final k = _kam!;
-    await k.stopImageStream();
-    HapticFeedback.mediumImpact();
-    final foto = await k.takePicture();
-    widget.onFoto(foto.path);
+  // ---------------- mode foto ----------------
+  Future<void> _loopFoto() async {
+    if (_loopFotoJalan) return;
+    _loopFotoJalan = true;
+    try {
+      while (mounted && widget.aktif && _modeFoto && !_mengambil) {
+        final k = _kam;
+        if (k == null || !k.value.isInitialized) break;
+        XFile foto;
+        try {
+          foto = await k.takePicture();
+        } catch (e) {
+          _galatTerakhir = '$e';
+          await Future.delayed(const Duration(milliseconds: 500));
+          continue;
+        }
+        if (!mounted || !widget.aktif || _mengambil) break;
+        List<Face> daftar;
+        try {
+          daftar = await _detFoto.processImage(InputImage.fromFilePath(foto.path));
+        } catch (e) {
+          _galatTerakhir = '$e';
+          _set('Pendeteksi wajah error — lihat keterangan kecil di bawah');
+          continue;
+        }
+        if (!mounted || !widget.aktif) break;
+        // Lebar foto tidak diketahui tanpa decode; pakai perkiraan dari
+        // resolusi pratinjau (sisi pendek).
+        final ps = k.value.previewSize;
+        final lebar = ps == null ? 720.0 : (ps.width < ps.height ? ps.width : ps.height);
+        if (_nilai(daftar, lebar, modeFoto: true)) {
+          _mengambil = true;
+          HapticFeedback.mediumImpact();
+          widget.onFoto(foto.path);
+          break;
+        }
+        try {
+          File(foto.path).deleteSync();
+        } catch (_) {}
+      }
+    } finally {
+      _loopFotoJalan = false;
+    }
   }
 
   @override
   void dispose() {
+    _cekStream?.cancel();
     _kam?.dispose();
-    _detektor.close();
+    _detStream.close();
+    _detFoto.close();
     super.dispose();
   }
 
@@ -270,7 +389,6 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
             ),
           ),
         ),
-        // Bingkai oval panduan wajah
         IgnorePointer(
           child: Container(
             width: lebar,
@@ -282,16 +400,27 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
           ),
         ),
         Positioned(
-          bottom: 28,
+          bottom: 20,
           left: 16,
           right: 16,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-            decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
-            child: Text(widget.aktif ? _petunjuk : 'Memproses…',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w600)),
-          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
+              child: Text(widget.aktif ? _petunjuk : 'Memproses…',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(height: 4),
+            // Keterangan teknis kecil untuk diagnosa (dikirim ke admin kalau macet)
+            Text(
+              '${_modeFoto ? 'mode foto' : 'mode video ($_frameTerbaca frame)'}'
+              '${_galatTerakhir != null ? ' · ${_galatTerakhir!.length > 90 ? _galatTerakhir!.substring(0, 90) : _galatTerakhir}' : ''}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white60, fontSize: 11),
+            ),
+          ]),
         ),
       ]);
     });
