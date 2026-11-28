@@ -16,8 +16,9 @@ import 'pemindai.dart';
 import 'registrasi.dart';
 import 'widget.dart';
 
-/// Kiosk absen nursery: buka aplikasi → scan wajah → otomatis dikenali →
-/// tampil foto, nama, tanggal & jam. Masuk/pulang ditentukan otomatis.
+/// Kiosk absen nursery: tekan IN (masuk) atau OUT (pulang) → scan wajah →
+/// otomatis dikenali → tampil foto, nama, tanggal & jam.
+/// Di bawahnya tombol Registrasi wajah untuk crew baru.
 class LayarKiosk extends StatefulWidget {
   const LayarKiosk({super.key});
 
@@ -45,6 +46,8 @@ class _LayarKioskState extends State<LayarKiosk> {
   DateTime _sekarang = DateTime.now();
   bool _kameraLepas = false; // kamera dilepas saat pindah ke layar lain
   bool _izinGpsSelesai = false; // kamera baru dinyalakan setelah dialog izin GPS selesai
+  String? _mode; // 'masuk' (IN) / 'pulang' (OUT) — null = menunggu tombol ditekan
+  Timer? _batasMode;
 
   @override
   void initState() {
@@ -71,14 +74,27 @@ class _LayarKioskState extends State<LayarKiosk> {
     WakelockPlus.disable().catchError((_) {});
     _jam?.cancel();
     _tutupHasil?.cancel();
+    _batasMode?.cancel();
     super.dispose();
   }
 
   String _wib(DateTime utc) => DateFormat('HH:mm').format(utc.toUtc().add(offsetWib));
   String get _hariIni => GpsKiosk.i.sekarang.add(offsetWib).toIso8601String().substring(0, 10);
 
+  // ---------------- tombol IN / OUT ----------------
+  void _pilihMode(String jenis) {
+    _batasMode?.cancel();
+    setState(() { _mode = jenis; _aktif = true; });
+    // Kalau 30 detik tidak ada wajah, kembali menunggu tombol
+    _batasMode = Timer(const Duration(seconds: 30), () {
+      if (mounted && _hasil == null && _aktif) setState(() => _mode = null);
+    });
+  }
+
   // ---------------- scan ----------------
   Future<void> _onFoto(String path) async {
+    if (_mode == null) return;
+    _batasMode?.cancel();
     setState(() => _aktif = false);
     final waktu = GpsKiosk.i.sekarang;
     final h = await PengenalWajah.i.dariFoto(path);
@@ -95,26 +111,27 @@ class _LayarKioskState extends State<LayarKiosk> {
     await _catat(DataKiosk.i.cari(c.karyawanId!)!, path, h.vektor, waktu);
   }
 
-  /// Masuk/pulang otomatis: belum masuk hari ini → MASUK;
-  /// sudah masuk < 60 menit lalu → abaikan; selain itu → PULANG.
+  /// Jenis absen sesuai tombol yang ditekan (IN = masuk, OUT = pulang).
+  /// IN dua kali di hari yang sama ditolak; OUT berulang < 30 menit diabaikan.
   Future<void> _catat(KaryawanKiosk k, String foto, List<double> vektor, DateTime waktu) async {
+    final jenis = _mode ?? 'masuk';
     final hariIni = Antrean.i.semua.where((e) =>
         e.karyawanId == k.id && e.tanggalWib == _hariIni && e.status != 'gagal' && !(e.status == 'terkirim' && e.diterima == false));
     final masuk = hariIni.where((e) => e.jenis == 'masuk').toList();
     final pulang = hariIni.where((e) => e.jenis == 'pulang').toList();
-    if (masuk.isNotEmpty && waktu.difference(masuk.last.waktuGps).inMinutes < 60) {
-      return _tampil(_HasilScan(karyawan: k, fotoScan: foto, judul: 'Sudah absen masuk', warna: Colors.blueGrey,
-          waktu: masuk.last.waktuGps, keterangan: 'Absen pulang bisa dilakukan nanti.'));
+    if (jenis == 'masuk' && masuk.isNotEmpty) {
+      return _tampil(_HasilScan(karyawan: k, fotoScan: foto, judul: 'Sudah absen IN', warna: Colors.blueGrey,
+          waktu: masuk.first.waktuGps, keterangan: 'Absen masuk hari ini sudah tercatat jam ${_wib(masuk.first.waktuGps)}.\nUntuk pulang tekan OUT.'));
     }
-    if (pulang.isNotEmpty && waktu.difference(pulang.first.waktuGps).inMinutes < 30) {
-      return _tampil(_HasilScan(karyawan: k, fotoScan: foto, judul: 'Sudah absen pulang', warna: Colors.blueGrey,
-          waktu: pulang.first.waktuGps));
+    if (jenis == 'pulang' && pulang.isNotEmpty && waktu.difference(pulang.last.waktuGps).inMinutes < 30) {
+      return _tampil(_HasilScan(karyawan: k, fotoScan: foto, judul: 'Sudah absen OUT', warna: Colors.blueGrey,
+          waktu: pulang.last.waktuGps));
     }
-    final jenis = masuk.isEmpty ? 'masuk' : 'pulang';
-    await _kirim(k, jenis, foto, vektor, waktu);
+    await _kirim(k, jenis, foto, vektor, waktu,
+        catatan: jenis == 'pulang' && masuk.isEmpty ? 'Belum ada absen IN hari ini\n' : '');
   }
 
-  Future<void> _kirim(KaryawanKiosk k, String jenis, String foto, List<double> vektor, DateTime waktu) async {
+  Future<void> _kirim(KaryawanKiosk k, String jenis, String foto, List<double> vektor, DateTime waktu, {String catatan = ''}) async {
     final pos = GpsKiosk.i.terakhir;
     if (pos == null) {
       return _tampil(_HasilScan(karyawan: k, fotoScan: foto, judul: 'GPS belum siap', warna: Colors.orange.shade800,
@@ -150,12 +167,12 @@ class _LayarKioskState extends State<LayarKiosk> {
     // Tampilkan hasil segera; pengiriman berjalan di belakang
     final telat = jenis == 'masuk' ? DataKiosk.i.hitungTelat(waktu) : 0;
     final cepat = jenis == 'pulang' ? DataKiosk.i.hitungPulangCepat(waktu) : 0;
-    final teksTelat = telat > 0
+    final teksTelat = catatan + (telat > 0
         ? 'TERLAMBAT $telat MENIT\n'
         : cepat > 0
             ? 'PULANG LEBIH AWAL $cepat MENIT\n'
-            : '';
-    _tampil(_HasilScan(karyawan: k, fotoScan: lokal, judul: jenis == 'masuk' ? 'ABSEN MASUK' : 'ABSEN PULANG',
+            : '');
+    _tampil(_HasilScan(karyawan: k, fotoScan: lokal, judul: jenis == 'masuk' ? 'IN · ABSEN MASUK' : 'OUT · ABSEN PULANG',
         warna: jenis == 'masuk' ? (telat > 0 ? Colors.amber.shade900 : Colors.green.shade700) : Colors.orange.shade800,
         waktu: waktu, keterangan: '${teksTelat}Mengirim…'));
     await Antrean.i.kirim();
@@ -184,7 +201,8 @@ class _LayarKioskState extends State<LayarKiosk> {
   void _tutup() {
     _tutupHasil?.cancel();
     if (!mounted) return;
-    setState(() { _hasil = null; _aktif = true; });
+    _batasMode?.cancel();
+    setState(() { _hasil = null; _aktif = true; _mode = null; });
   }
 
   Future<void> _pilihManual(_HasilScan h) async {
@@ -205,7 +223,8 @@ class _LayarKioskState extends State<LayarKiosk> {
 
   // ---------------- menu ----------------
   Future<void> _menu() async {
-    setState(() => _aktif = false);
+    _batasMode?.cancel();
+    setState(() { _aktif = false; _mode = null; });
     final adaBelum = DataKiosk.i.karyawan.any((k) => !k.terdaftar);
     final dev = await Sesi.deviceId();
     if (!mounted) return;
@@ -296,13 +315,100 @@ class _LayarKioskState extends State<LayarKiosk> {
               else if (belumAdaWajah)
                 _ajakRegistrasi()
               else
-                PemindaiWajah(aktif: _aktif && _hasil == null, onFoto: _onFoto),
+                PemindaiWajah(
+                  aktif: _mode != null && _aktif && _hasil == null,
+                  teksJeda: _mode == null && _hasil == null ? 'Tekan IN untuk masuk\natau OUT untuk pulang' : null,
+                  onFoto: _onFoto,
+                ),
+              if (_mode != null && _hasil == null && _aktif)
+                Positioned(
+                  top: 12, left: 0, right: 0,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                      decoration: BoxDecoration(color: _mode == 'masuk' ? _warnaIn : _warnaOut, borderRadius: BorderRadius.circular(24)),
+                      child: Text(_mode == 'masuk' ? 'IN · scan wajah untuk MASUK' : 'OUT · scan wajah untuk PULANG',
+                          style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ),
               if (_hasil != null) Positioned.fill(child: _kartuHasil(_hasil!)),
             ]),
           ),
+          if (_izinGpsSelesai && !belumAdaWajah) _panelTombol(),
         ]),
       ),
     );
+  }
+
+  static const _warnaIn = Color(0xFF2E7D32);
+  static const _warnaOut = Color(0xFFE65100);
+
+  /// Tombol IN (kiri bawah), OUT (kanan bawah), lalu Registrasi wajah di bawahnya.
+  Widget _panelTombol() {
+    final terkunci = _hasil != null || !_aktif && _mode != null;
+    Widget tombol(String jenis, String label, String sub, IconData ikon, Color warna) {
+      final dipilih = _mode == jenis;
+      return Expanded(
+        child: SizedBox(
+          height: 84,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: warna,
+              disabledBackgroundColor: warna.withValues(alpha: .45),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: dipilih ? const BorderSide(color: Colors.white, width: 4) : BorderSide.none,
+              ),
+            ),
+            onPressed: terkunci ? null : () => _pilihMode(jenis),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(ikon, size: 34, color: Colors.white),
+              const SizedBox(width: 10),
+              Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(label, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Colors.white)),
+                Text(sub, style: const TextStyle(fontSize: 13, color: Colors.white70)),
+              ]),
+            ]),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      color: Colors.black,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          tombol('masuk', 'IN', 'Masuk kerja', Icons.login, _warnaIn),
+          const SizedBox(width: 12),
+          tombol('pulang', 'OUT', 'Pulang', Icons.logout, _warnaOut),
+        ]),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Colors.white54, width: 1.5),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: terkunci ? null : _bukaRegistrasi,
+            icon: const Icon(Icons.person_add),
+            label: const Text('Registrasi wajah', style: TextStyle(fontSize: 18)),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _bukaRegistrasi() async {
+    _batasMode?.cancel();
+    setState(() { _mode = null; _kameraLepas = true; });
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const LayarDaftarRegistrasi()));
+    await DataKiosk.i.segarkan();
+    if (mounted) setState(() { _kameraLepas = false; _aktif = true; });
   }
 
   Widget _ajakRegistrasi() => Center(

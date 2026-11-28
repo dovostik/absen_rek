@@ -21,6 +21,8 @@ enum Pose { lurus, kiri, kanan }
 ///   dianalisis; cek asli = toleh sedikit lalu kembali lurus.
 class PemindaiWajah extends StatefulWidget {
   final bool aktif;
+  /// Teks yang tampil saat pemindai dijeda (default: Memproses…)
+  final String? teksJeda;
   final bool wajibKedip; // = wajib cek wajah asli
   final Pose pose;
   final void Function(String pathFoto) onFoto;
@@ -28,6 +30,7 @@ class PemindaiWajah extends StatefulWidget {
   const PemindaiWajah({
     super.key,
     required this.aktif,
+    this.teksJeda,
     required this.onFoto,
     this.wajibKedip = true,
     this.pose = Pose.lurus,
@@ -408,7 +411,7 @@ class _PemindaiWajahState extends State<PemindaiWajah> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
               decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
-              child: Text(widget.aktif ? _petunjuk : 'Memproses…',
+              child: Text(widget.aktif ? _petunjuk : (widget.teksJeda ?? 'Memproses…'),
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w600)),
             ),
