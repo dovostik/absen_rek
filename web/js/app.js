@@ -64,7 +64,7 @@ $('#formLogin').onsubmit = async (e) => {
 $('#btnKeluar').onclick = async () => { if (sb) await sb.auth.signOut(); location.href = 'index.html'; };
 
 const TAB = {
-  gl: [['Persetujuan', halPersetujuan], ['Verifikasi Wajah', halVerifikasiWajah], ['HP Kiosk', halKiosk], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
+  gl: [['Persetujuan', halPersetujuan], ['Karyawan', halKaryawan], ['Verifikasi Wajah', halVerifikasiWajah], ['HP Kiosk', halKiosk], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
   admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Verifikasi Wajah', halVerifikasiWajah], ['HP Kiosk', halKiosk], ['Periode', halPeriode],
           ['Area Kerja', halArea], ['Pengguna', halPengguna], ['Percobaan Ditolak', halDitolak], ['Pengaturan', halPengaturan]],
   demo: [['Rekap & Cetak', halRekap]],
@@ -376,13 +376,13 @@ async function halRekap(el) {
 async function halKaryawan(el) {
   const [kategori, karyawan, gl] = await Promise.all([
     ambilKategori(),
-    sb.from('absen_karyawan').select('*').order('kategori').order('urutan').order('nama').then(cek),
+    sb.from('absen_karyawan').select('*').order('aktif', { ascending: false }).order('kategori').order('urutan').order('nama').then(cek),
     sb.rpc('absen_daftar_gl').then(cek),
   ]);
   const namaGL = new Map(gl.map((g) => [g.user_id, g.nama]));
   el.innerHTML = `
     <div class="kartu">
-      <h3 id="kJudul">Tambah karyawan</h3>
+      <h3 id="kJudul">Tambah crew harian</h3>
       <form id="kForm" class="baris">
         <input type="hidden" name="id">
         <label>Nama <input name="nama" required></label>
@@ -407,12 +407,15 @@ async function halKaryawan(el) {
           <td>${!k.wajah_template ? '<span class="label-kecil bahaya">wajah belum</span>' : k.wajah_terverifikasi === false ? '<span class="label-kecil bahaya">menunggu verifikasi</span>' : '<span class="label-kecil">wajah terdaftar</span>'}</td>
           <td>${k.aktif ? 'Aktif' : 'Nonaktif'}</td>
           <td style="white-space:nowrap"><button class="tipis" data-ubah="${k.id}" style="color:var(--hijau2)">Ubah</button>
-            ${k.device_id ? `<button class="tipis" data-lepas="${k.id}" style="color:var(--merah)">Lepas HP</button>` : ''}</td>
+            ${k.wajah_template ? `<button class="tipis" data-hapuswajah="${k.id}" style="color:var(--merah)">Hapus wajah</button>` : ''}
+            <button class="tipis" data-hapus="${k.id}" style="color:var(--abu)">Hapus</button></td>
         </tr>`).join('')}</tbody></table>
-      <p class="kecil">Wajah karyawan diregistrasi di HP kiosk nursery (Menu → Registrasi wajah) oleh GL/admin. Absen dilakukan dengan scan wajah di kiosk.</p>
+      <p class="kecil">Crew baru yang ditambahkan di sini muncul di HP kiosk (Menu → Daftar wajah) setelah kiosk memuat ulang data (otomatis tiap 3 menit).
+      <b>Hapus wajah</b>: kalau crew salah pilih nama saat daftar — nama ini muncul lagi di kiosk untuk didaftar ulang.
+      <b>Hapus</b>: crew yang sudah pernah absen hanya dinonaktifkan supaya rekap lama tetap utuh; yang belum pernah absen dihapus permanen.</p>
     </div>`;
   const f = $('#kForm');
-  f.onreset = () => { $('#kJudul').textContent = 'Tambah karyawan'; f.id.value = ''; };
+  f.onreset = () => { $('#kJudul').textContent = 'Tambah crew harian'; f.id.value = ''; };
   f.onsubmit = (e) => aman(async () => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(f));
@@ -430,10 +433,17 @@ async function halKaryawan(el) {
     f.gl_user.value = k.gl_user || ''; f.aktif.value = String(k.aktif);
     f.scrollIntoView({ behavior: 'smooth' });
   });
-  el.querySelectorAll('[data-lepas]').forEach((b) => b.onclick = () => aman(async () => {
-    if (!confirm('Lepas HP & data wajah karyawan ini? Karyawan harus daftar ulang.')) return;
-    cek(await sb.from('absen_karyawan').update({ device_id: null, wajah_template: null, device_terverifikasi: false }).eq('id', b.dataset.lepas));
-    toast('HP dilepas'); halKaryawan(el);
+  el.querySelectorAll('[data-hapuswajah]').forEach((b) => b.onclick = () => aman(async () => {
+    const k = karyawan.find((x) => x.id === b.dataset.hapuswajah);
+    if (!confirm(`Hapus data wajah ${k.nama}? ${k.nama} harus daftar wajah ulang di kiosk.`)) return;
+    cek(await sb.rpc('absen_verifikasi_wajah', { p_karyawan: k.id, p_setuju: false }));
+    toast('Wajah dihapus — bisa didaftar ulang di kiosk'); halKaryawan(el);
+  }));
+  el.querySelectorAll('[data-hapus]').forEach((b) => b.onclick = () => aman(async () => {
+    const k = karyawan.find((x) => x.id === b.dataset.hapus);
+    if (!confirm(`Hapus crew ${k.nama}?`)) return;
+    const hasil = cek(await sb.rpc('absen_karyawan_hapus', { p_karyawan: k.id }));
+    toast(hasil === 'dihapus' ? `${k.nama} dihapus` : `${k.nama} dinonaktifkan (punya riwayat absen)`); halKaryawan(el);
   }));
 }
 
