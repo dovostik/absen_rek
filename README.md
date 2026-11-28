@@ -11,7 +11,7 @@ format meniru Excel rekapan yang selama ini dipakai.
 |---|---|
 | `supabase/migrations/` | Skema database, validasi anti-curang, RLS (jalankan berurutan) |
 | `web/` | Web admin & GL (HTML + JS statis, tanpa build) |
-| `android/` | *(tahap berikutnya)* aplikasi absen karyawan + mode kiosk |
+| `mobile/` | Aplikasi Android (Flutter): absen karyawan, mode kiosk, antrean offline — lihat `mobile/README.md` |
 
 ## Kategori harian
 
@@ -25,13 +25,15 @@ Upah default Rp130.000/hari (bisa diubah per kategori atau per karyawan).
 
 ## Alur
 
-1. **Karyawan** absen masuk & pulang di aplikasi Android: selfie + cek wajah asli (kedip/menoleh),
+0. **Karyawan** mendaftarkan HP-nya sekali (foto wajah) di aplikasi; **GL memverifikasi**
+   di web (tab *Verifikasi HP*) sambil mencocokkan foto dengan orangnya.
+1. **Karyawan** absen masuk & pulang di aplikasi Android: selfie + cek wajah asli (kedip/menoleh/senyum acak),
    GPS harus di dalam polygon area kerja, fake GPS ditolak, HP terkunci ke satu karyawan.
    Tanpa sinyal → disimpan di HP dengan waktu GPS, terkirim otomatis saat ada sinyal.
    HP rusak/mati → absen di **HP kiosk** di area kerja (tetap pakai wajah sendiri).
 2. **Server** (`absen_kirim`) memeriksa ulang semuanya. Percobaan yang ditolak tetap dicatat
    (tab *Percobaan Ditolak*) supaya kelihatan siapa yang mencoba mengakali.
-3. **GL** membuka tab *Persetujuan*: melihat jam, selfie, titik peta, lalu memutuskan
+3. **GL** membuka tab *Persetujuan*: melihat jam, selfie (di samping foto wajah saat daftar), titik peta, lalu memutuskan
    Hadir / ½ Hari / Off / Izin / Sakit / Alpa / Tolak. **Hanya GL** yang bisa memutuskan.
 4. **Admin** membuka *Rekap & Cetak* → pilih periode & kategori → *Cetak Rekap (A4)* /
    *Cetak Slip Gaji* → simpan PDF atau langsung cetak. Setelah gaji dibayar, periode
@@ -73,5 +75,8 @@ mengetuk kertas, jadi lapisan karbon ikut tercetak walaupun sumbernya PDF.
 ## Catatan keamanan
 - Tabel `absen_log` hanya bisa diisi lewat fungsi `absen_kirim` (tidak ada insert langsung).
 - `absen_harian` hanya bisa diubah peran **GL**, dan terkunci setelah periode ditutup.
-- Deteksi fake GPS & pencocokan wajah dilakukan di aplikasi Android (web tidak bisa mendeteksi
-  fake GPS); server menolak data yang tidak menyertakan hasil pemeriksaan tersebut.
+- Deteksi fake GPS & cek wajah asli (liveness) dilakukan di aplikasi Android (web tidak bisa
+  mendeteksi fake GPS); server menolak data yang tidak menyertakan hasil pemeriksaan tersebut.
+- Identitas dijaga oleh HP terikat + verifikasi GL + GL membandingkan selfie dengan foto daftar.
+  Pencocokan wajah otomatis (skor kemiripan) belum aktif; kolom & ambangnya sudah disiapkan
+  (`ambang_wajah.min_skor`, 0 = nonaktif).

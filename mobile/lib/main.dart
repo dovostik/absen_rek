@@ -1,0 +1,195 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'config.dart';
+import 'layanan/antrean.dart';
+import 'layanan/sesi.dart';
+import 'layar/beranda.dart';
+import 'layar/kiosk.dart';
+import 'layar/login.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await initializeDateFormatting('id');
+  await Antrean.i.muat();
+  runApp(AplikasiAbsen(siap: await _siapkanSupabase()));
+}
+
+/// URL & key Supabase: dari --dart-define saat build, atau diisi sekali di
+/// layar Pengaturan Awal lalu disimpan di HP.
+Future<bool> _siapkanSupabase() async {
+  final sp = await SharedPreferences.getInstance();
+  final url = supabaseUrl.isNotEmpty ? supabaseUrl : sp.getString('sb_url');
+  final key = supabaseKey.isNotEmpty ? supabaseKey : sp.getString('sb_key');
+  if (url == null || key == null || url.isEmpty || key.isEmpty) return false;
+  await Supabase.initialize(url: url, publishableKey: key);
+  return true;
+}
+
+class AplikasiAbsen extends StatefulWidget {
+  final bool siap;
+  const AplikasiAbsen({super.key, required this.siap});
+  @override
+  State<AplikasiAbsen> createState() => _AplikasiAbsenState();
+}
+
+class _AplikasiAbsenState extends State<AplikasiAbsen> {
+  late bool _siap = widget.siap;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Absen Reklamasi',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E5A43)), useMaterial3: true),
+        home: _siap ? const Akar() : LayarPengaturanAwal(onSelesai: () async {
+          final ok = await _siapkanSupabase();
+          setState(() => _siap = ok);
+        }),
+      );
+}
+
+class LayarPengaturanAwal extends StatefulWidget {
+  final Future<void> Function() onSelesai;
+  const LayarPengaturanAwal({super.key, required this.onSelesai});
+  @override
+  State<LayarPengaturanAwal> createState() => _LayarPengaturanAwalState();
+}
+
+class _LayarPengaturanAwalState extends State<LayarPengaturanAwal> {
+  final _url = TextEditingController();
+  final _key = TextEditingController();
+  String? _galat;
+
+  Future<void> _simpan() async {
+    final url = _url.text.trim();
+    final key = _key.text.trim();
+    if (!url.startsWith('https://') || key.length < 20) {
+      setState(() => _galat = 'URL harus diawali https:// dan key harus lengkap.');
+      return;
+    }
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString('sb_url', url);
+    await sp.setString('sb_key', key);
+    await widget.onSelesai();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Pengaturan awal')),
+        body: ListView(padding: const EdgeInsets.all(20), children: [
+          const Text('Isi sekali saja. Minta admin: Supabase → Settings → API.'),
+          const SizedBox(height: 16),
+          TextField(controller: _url, decoration: const InputDecoration(labelText: 'Project URL', hintText: 'https://xxxx.supabase.co', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          TextField(controller: _key, maxLines: 3, decoration: const InputDecoration(labelText: 'Publishable / anon key', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          if (_galat != null) Text(_galat!, style: const TextStyle(color: Colors.red)),
+          FilledButton(onPressed: _simpan, child: const Text('Simpan')),
+        ]),
+      );
+}
+
+/// Menentukan layar sesuai status login & peran, plus kirim antrean
+/// otomatis setiap ada internet / aplikasi dibuka lagi.
+class Akar extends StatefulWidget {
+  const Akar({super.key});
+  @override
+  State<Akar> createState() => _AkarState();
+}
+
+class _AkarState extends State<Akar> with WidgetsBindingObserver {
+  Profil? _profil;
+  bool _memuat = true;
+  StreamSubscription? _koneksi;
+  Timer? _berkala;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _koneksi = Connectivity().onConnectivityChanged.listen((hasil) {
+      if (!hasil.contains(ConnectivityResult.none)) Antrean.i.kirim();
+    });
+    _berkala = Timer.periodic(const Duration(minutes: 3), (_) => Antrean.i.kirim());
+    _muatProfil();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) Antrean.i.kirim();
+  }
+
+  Future<void> _muatProfil() async {
+    setState(() => _memuat = true);
+    final p = sb.auth.currentSession == null ? null : await Sesi.muatProfil();
+    if (!mounted) return;
+    setState(() { _profil = p; _memuat = false; });
+    if (p != null) Antrean.i.kirim();
+  }
+
+  Future<void> _keluar() async {
+    if (Antrean.i.jumlahMenunggu > 0) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Masih ada absen belum terkirim'),
+          content: const Text('Kalau keluar sekarang, absen yang belum terkirim tetap tersimpan, tapi baru terkirim setelah akun yang sama login lagi.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tetap keluar')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await Sesi.keluar();
+    _muatProfil();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _koneksi?.cancel();
+    _berkala?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_memuat) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (sb.auth.currentSession == null) return LayarLogin(onMasuk: _muatProfil);
+    final p = _profil;
+    if (p == null) {
+      return _pesan('Akun ini belum diberi peran oleh admin, atau belum pernah tersambung internet.');
+    }
+    switch (p.peran) {
+      case 'karyawan':
+        return Beranda(profil: p, onKeluar: _keluar);
+      case 'kiosk':
+        return LayarKiosk(profil: p, onKeluar: _keluar);
+      default:
+        return _pesan('Akun ${p.peran.toUpperCase()} dipakai lewat web admin/GL, bukan aplikasi absen.');
+    }
+  }
+
+  Widget _pesan(String teks) => Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(teks, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: _muatProfil, child: const Text('Coba lagi')),
+              TextButton(onPressed: _keluar, child: const Text('Keluar')),
+            ]),
+          ),
+        ),
+      );
+}

@@ -21,6 +21,7 @@ const ALASAN = {
   fake_gps: 'Fake GPS', di_luar_area_kerja: 'Di luar area', akurasi_gps_buruk: 'GPS tidak akurat',
   liveness_gagal: 'Bukan wajah asli', wajah_tidak_cocok: 'Wajah tidak cocok',
   hp_bukan_milik_karyawan: 'HP orang lain', hp_belum_didaftarkan: 'HP belum didaftarkan',
+  hp_belum_diverifikasi: 'HP belum diverifikasi GL',
   kiosk_tidak_terdaftar: 'Kiosk tak terdaftar', waktu_tidak_wajar: 'Waktu tidak wajar',
 };
 const teksAlasan = (a) => (a || []).map((x) => `<span class="label-kecil bahaya">${esc(ALASAN[x] || x)}</span>`).join('');
@@ -61,8 +62,8 @@ $('#formLogin').onsubmit = async (e) => {
 $('#btnKeluar').onclick = async () => { if (sb) await sb.auth.signOut(); location.href = 'index.html'; };
 
 const TAB = {
-  gl: [['Persetujuan', halPersetujuan], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
-  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Periode', halPeriode],
+  gl: [['Persetujuan', halPersetujuan], ['Verifikasi HP', halVerifikasi], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
+  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Verifikasi HP', halVerifikasi], ['Periode', halPeriode],
           ['Area Kerja', halArea], ['Pengguna', halPengguna], ['Percobaan Ditolak', halDitolak], ['Pengaturan', halPengaturan]],
   demo: [['Rekap & Cetak', halRekap]],
 };
@@ -133,7 +134,7 @@ async function simpanPutusan(daftar, tanggal) {
 async function muatPersetujuan(tanggal) {
   const wadah = $('#daftarGL');
   wadah.innerHTML = '<p class="kecil">Memuat…</p>';
-  const karyawan = cek(await sb.from('absen_karyawan').select('id,nama,jabatan,kategori,gl_user')
+  const karyawan = cek(await sb.from('absen_karyawan').select('id,nama,jabatan,kategori,gl_user,wajah_foto_path')
     .eq('aktif', true).order('kategori').order('urutan').order('nama'))
     .filter((k) => !k.gl_user || k.gl_user === saya.uid);
   const log = cek(await sb.from('absen_log').select('*').eq('tanggal', tanggal).order('waktu_gps'));
@@ -164,7 +165,7 @@ async function muatPersetujuan(tanggal) {
         ${l?.offline ? '<span class="label-kecil">terkirim telat (offline)</span>' : ''}
       </div>`;
     div.innerHTML = `
-      <div class="kepala"><span class="nama">${esc(k.nama)}</span><span class="kecil">${esc(k.kategori)} · ${esc(k.jabatan)}</span></div>
+      <div class="kepala"><span class="nama">${k.wajah_foto_path ? `<img class="foto-daftar" data-foto="${esc(k.wajah_foto_path)}" alt="foto terdaftar" title="Foto wajah saat daftar HP">` : ''}${esc(k.nama)}</span><span class="kecil">${esc(k.kategori)} · ${esc(k.jabatan)}</span></div>
       <div class="jejak">${slot('Masuk', masuk)}${slot('Pulang', pulang)}</div>
       ${ditolak.length ? `<div class="kecil">Ditolak sistem ${ditolak.length}×: ${ditolak.map((d) => `${jam(d.waktu_gps)} ${teksAlasan(d.alasan)}`).join(' ')}</div>` : ''}
       <div class="tombol-putus">${PILIHAN.map(([s, hk, t]) => {
@@ -184,6 +185,50 @@ async function muatPersetujuan(tanggal) {
     });
     wadah.appendChild(div);
   }
+}
+
+// ------------------------------------------------------------------
+// GL/Admin: verifikasi pendaftaran HP karyawan
+// ------------------------------------------------------------------
+async function halVerifikasi(el) {
+  const daftar = cek(await sb.from('absen_karyawan')
+    .select('id,nama,jabatan,kategori,gl_user,device_id,device_terverifikasi,device_didaftar_at,wajah_foto_path')
+    .eq('aktif', true).not('device_id', 'is', null).order('device_didaftar_at', { ascending: false }))
+    .filter((k) => saya.peran === 'admin' || !k.gl_user || k.gl_user === saya.uid);
+  const menunggu = daftar.filter((k) => !k.device_terverifikasi);
+  const kartu = (k) => `
+    <div class="orang ${k.device_terverifikasi ? 'putus-hadir' : ''}">
+      <div class="kepala"><span class="nama">${esc(k.nama)}</span><span class="kecil">${esc(k.kategori)}</span></div>
+      <div style="display:flex;gap:10px;margin:8px 0">
+        ${k.wajah_foto_path ? `<img data-foto="${esc(k.wajah_foto_path)}" style="width:120px;height:120px;object-fit:cover;border-radius:8px;cursor:zoom-in">` : '<div class="kecil">tanpa foto</div>'}
+        <div class="kecil">ID HP: <code>${esc(k.device_id)}</code><br>Didaftarkan: ${k.device_didaftar_at ? new Date(k.device_didaftar_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : '-'}</div>
+      </div>
+      <div class="tombol-putus">
+        ${k.device_terverifikasi ? '<span class="label-kecil">terverifikasi</span>' : `<button data-ok="${k.id}" class="dipilih">Setujui — ini benar orangnya</button>`}
+        <button data-tolak="${k.id}" class="t-tolak">${k.device_terverifikasi ? 'Lepas HP' : 'Tolak'}</button>
+      </div>
+    </div>`;
+  el.innerHTML = `
+    <div class="kartu"><h3>Menunggu verifikasi (${menunggu.length})</h3>
+      <p class="kecil">Pastikan foto wajah benar orangnya dan HP itu memang milik karyawan tersebut. Absen dari HP yang belum diverifikasi akan ditolak.</p>
+      <div class="daftar-gl">${menunggu.map(kartu).join('') || '<p class="kecil">Tidak ada pendaftaran baru.</p>'}</div></div>
+    <div class="kartu"><h3>Sudah terverifikasi</h3>
+      <div class="daftar-gl">${daftar.filter((k) => k.device_terverifikasi).map(kartu).join('') || '<p class="kecil">Belum ada.</p>'}</div></div>
+    <dialog id="dlgFoto"><img alt=""></dialog>`;
+  $('#dlgFoto').onclick = () => $('#dlgFoto').close();
+  el.querySelectorAll('img[data-foto]').forEach(async (img) => {
+    img.src = await fotoUrl(img.dataset.foto);
+    img.onclick = () => { $('#dlgFoto img').src = img.src; $('#dlgFoto').showModal(); };
+  });
+  el.querySelectorAll('[data-ok]').forEach((b) => b.onclick = () => aman(async () => {
+    cek(await sb.rpc('absen_verifikasi_perangkat', { p_karyawan: b.dataset.ok, p_setuju: true }));
+    toast('HP diverifikasi'); halVerifikasi(el);
+  }));
+  el.querySelectorAll('[data-tolak]').forEach((b) => b.onclick = () => aman(async () => {
+    if (!confirm('Lepas/tolak HP ini? Karyawan harus mendaftar ulang.')) return;
+    cek(await sb.rpc('absen_verifikasi_perangkat', { p_karyawan: b.dataset.tolak, p_setuju: false }));
+    toast('HP dilepas'); halVerifikasi(el);
+  }));
 }
 
 // ------------------------------------------------------------------
@@ -252,12 +297,12 @@ async function halKaryawan(el) {
           <td>${esc(k.nama)}</td><td>${esc(k.jabatan)}</td><td>${esc(k.kategori)}</td>
           <td class="r">${k.tarif_harian ? Number(k.tarif_harian).toLocaleString('id-ID') : '<span class="kecil">default</span>'}</td>
           <td>${esc(namaGL.get(k.gl_user) || 'Semua')}</td>
-          <td>${k.device_id ? '<span class="label-kecil">terdaftar</span>' : '<span class="label-kecil bahaya">belum</span>'}</td>
+          <td>${!k.device_id ? '<span class="label-kecil bahaya">belum daftar</span>' : k.device_terverifikasi ? '<span class="label-kecil">terverifikasi</span>' : '<span class="label-kecil bahaya">menunggu verifikasi</span>'}</td>
           <td>${k.aktif ? 'Aktif' : 'Nonaktif'}</td>
           <td style="white-space:nowrap"><button class="tipis" data-ubah="${k.id}" style="color:var(--hijau2)">Ubah</button>
             ${k.device_id ? `<button class="tipis" data-lepas="${k.id}" style="color:var(--merah)">Lepas HP</button>` : ''}</td>
         </tr>`).join('')}</tbody></table>
-      <p class="kecil">HP & wajah karyawan didaftarkan lewat aplikasi Android oleh admin/GL. "Lepas HP" dipakai kalau karyawan ganti HP.</p>
+      <p class="kecil">Karyawan mendaftarkan HP & foto wajahnya sendiri di aplikasi Android, lalu GL/admin memverifikasi di tab Verifikasi HP. "Lepas HP" dipakai kalau karyawan ganti HP.</p>
     </div>`;
   const f = $('#kForm');
   f.onreset = () => { $('#kJudul').textContent = 'Tambah karyawan'; f.id.value = ''; };
@@ -280,7 +325,7 @@ async function halKaryawan(el) {
   });
   el.querySelectorAll('[data-lepas]').forEach((b) => b.onclick = () => aman(async () => {
     if (!confirm('Lepas HP & data wajah karyawan ini? Karyawan harus daftar ulang.')) return;
-    cek(await sb.from('absen_karyawan').update({ device_id: null, wajah_template: null }).eq('id', b.dataset.lepas));
+    cek(await sb.from('absen_karyawan').update({ device_id: null, wajah_template: null, device_terverifikasi: false }).eq('id', b.dataset.lepas));
     toast('HP dilepas'); halKaryawan(el);
   }));
 }
