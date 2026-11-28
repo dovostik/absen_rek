@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../config.dart';
 import 'sesi.dart';
@@ -17,6 +19,7 @@ class KaryawanKiosk {
   final List<List<double>> template;
   final String? fotoPath; // path di storage
   String? fotoLokal; // salinan di HP untuk ditampilkan offline
+  final bool terverifikasi;
 
   KaryawanKiosk({
     required this.id,
@@ -26,13 +29,14 @@ class KaryawanKiosk {
     required this.template,
     this.fotoPath,
     this.fotoLokal,
+    this.terverifikasi = true,
   });
 
   bool get terdaftar => template.isNotEmpty;
 
   Map<String, dynamic> toJson() => {
         'id': id, 'nama': nama, 'jabatan': jabatan, 'kategori': kategori,
-        'template': template, 'fotoPath': fotoPath, 'fotoLokal': fotoLokal,
+        'template': template, 'fotoPath': fotoPath, 'fotoLokal': fotoLokal, 'terverifikasi': terverifikasi,
       };
 
   factory KaryawanKiosk.fromJson(Map<String, dynamic> j) => KaryawanKiosk(
@@ -45,6 +49,7 @@ class KaryawanKiosk {
             .toList(),
         fotoPath: j['fotoPath'],
         fotoLokal: j['fotoLokal'],
+        terverifikasi: j['terverifikasi'] ?? true,
       );
 }
 
@@ -58,6 +63,11 @@ class DataKiosk {
   double minSkor = 0.55;
   double selisihMin = 0.08;
   bool? kioskTerdaftar;
+  bool? tersambung; // terakhir berhasil login/sinkron
+  // Hash PIN pengawas; bawaan = PIN 2580 (ganti di web → Pengaturan)
+  String pinHash = sha256.convert(utf8.encode('absen-rek:2580')).toString();
+
+  bool cekPin(String pin) => sha256.convert(utf8.encode('absen-rek:$pin')).toString() == pinHash;
 
   Map<String, List<List<double>>> get template =>
       {for (final k in karyawan.where((k) => k.terdaftar)) k.id: k.template};
@@ -73,6 +83,7 @@ class DataKiosk {
     minSkor = (j['minSkor'] as num?)?.toDouble() ?? minSkor;
     selisihMin = (j['selisihMin'] as num?)?.toDouble() ?? selisihMin;
     kioskTerdaftar = j['kioskTerdaftar'];
+    pinHash = j['pinHash'] ?? pinHash;
   }
 
   Future<void> _simpan() async {
@@ -82,18 +93,34 @@ class DataKiosk {
       'minSkor': minSkor,
       'selisihMin': selisihMin,
       'kioskTerdaftar': kioskTerdaftar,
+      'pinHash': pinHash,
     }));
   }
 
   /// Ambil data terbaru dari server (butuh internet). Gagal → tetap pakai data lokal.
   Future<bool> segarkan() async {
+    if (!await Sesi.pastikanLogin()) {
+      tersambung = false;
+      return false;
+    }
     try {
-      final rows = await sb
-          .from('absen_karyawan')
-          .select('id,nama,jabatan,kategori,wajah_template,wajah_foto_path')
-          .eq('aktif', true)
-          .order('nama')
-          .timeout(const Duration(seconds: 15));
+      List rows;
+      try {
+        rows = await sb
+            .from('absen_karyawan')
+            .select('id,nama,jabatan,kategori,wajah_template,wajah_foto_path,wajah_terverifikasi')
+            .eq('aktif', true)
+            .order('nama')
+            .timeout(const Duration(seconds: 15));
+      } on PostgrestException {
+        // Database belum punya kolom verifikasi (migrasi 8 belum dipasang)
+        rows = await sb
+            .from('absen_karyawan')
+            .select('id,nama,jabatan,kategori,wajah_template,wajah_foto_path')
+            .eq('aktif', true)
+            .order('nama')
+            .timeout(const Duration(seconds: 15));
+      }
       final lama = {for (final k in karyawan) k.id: k};
       final dir = await getApplicationDocumentsDirectory();
       final folder = Directory('${dir.path}/foto_daftar')..createSync(recursive: true);
@@ -112,6 +139,7 @@ class DataKiosk {
                   .toList(),
           fotoPath: r['wajah_foto_path'],
           fotoLokal: lama[r['id']]?.fotoPath == r['wajah_foto_path'] ? lama[r['id']]?.fotoLokal : null,
+          terverifikasi: r['wajah_terverifikasi'] ?? true,
         );
         // Unduh foto registrasi untuk ditampilkan saat absen berhasil
         if (k.fotoPath != null && (k.fotoLokal == null || !File(k.fotoLokal!).existsSync())) {
@@ -131,23 +159,28 @@ class DataKiosk {
         minSkor = (setel['value']['min_skor'] as num?)?.toDouble() ?? minSkor;
         selisihMin = (setel['value']['selisih_min'] as num?)?.toDouble() ?? selisihMin;
       }
+      final pin = await sb.from('absen_setting').select('value').eq('key', 'kiosk_pin').maybeSingle();
+      if (pin != null && pin['value']['hash'] is String) pinHash = pin['value']['hash'];
       final dev = await Sesi.deviceId();
       final p = await sb.from('absen_perangkat').select('aktif').eq('device_id', dev).maybeSingle();
       kioskTerdaftar = p != null && p['aktif'] == true;
+      tersambung = true;
       await _simpan();
       return true;
     } catch (_) {
+      tersambung = false;
       return false;
     }
   }
 
-  Future<void> setelahRegistrasi(String id, List<List<double>> vektor, String fotoPath, String fotoLokal) async {
+  Future<void> setelahRegistrasi(String id, List<List<double>> vektor, String fotoPath, String fotoLokal,
+      {bool terverifikasi = true}) async {
     final k = cari(id);
     if (k == null) return;
     final idx = karyawan.indexOf(k);
     karyawan[idx] = KaryawanKiosk(
       id: k.id, nama: k.nama, jabatan: k.jabatan, kategori: k.kategori,
-      template: vektor, fotoPath: fotoPath, fotoLokal: fotoLokal,
+      template: vektor, fotoPath: fotoPath, fotoLokal: fotoLokal, terverifikasi: terverifikasi,
     );
     await _simpan();
   }

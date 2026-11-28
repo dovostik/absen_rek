@@ -76,6 +76,7 @@ const _teksAlasan = {
   'liveness_gagal': 'Cek wajah gagal',
   'wajah_tidak_cocok': 'Wajah tidak cocok',
   'wajah_belum_diregistrasi': 'Wajah belum diregistrasi',
+  'wajah_belum_diverifikasi': 'Wajah menunggu verifikasi GL',
   'hp_bukan_milik_karyawan': 'HP ini bukan milik karyawan tsb',
   'hp_belum_didaftarkan': 'HP belum didaftarkan',
   'hp_belum_diverifikasi': 'HP belum diverifikasi GL',
@@ -125,7 +126,8 @@ class Antrean extends ChangeNotifier {
 
   /// Kirim semua yang menunggu. Mengembalikan jumlah yang berhasil terkirim.
   Future<int> kirim() async {
-    if (_sedangKirim) return 0;
+    if (_sedangKirim || jumlahMenunggu == 0) return 0;
+    if (!await Sesi.pastikanLogin()) return 0;
     _sedangKirim = true;
     notifyListeners();
     var berhasil = 0;

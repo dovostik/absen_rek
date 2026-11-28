@@ -24,6 +24,7 @@ const ALASAN = {
   hp_belum_diverifikasi: 'HP belum diverifikasi GL',
   kiosk_tidak_terdaftar: 'Kiosk tak terdaftar', waktu_tidak_wajar: 'Waktu tidak wajar',
   wajah_belum_diregistrasi: 'Wajah belum diregistrasi',
+  wajah_belum_diverifikasi: 'Wajah menunggu verifikasi',
 };
 const teksAlasan = (a) => (a || []).map((x) => `<span class="label-kecil bahaya">${esc(ALASAN[x] || x)}</span>`).join('');
 
@@ -63,8 +64,8 @@ $('#formLogin').onsubmit = async (e) => {
 $('#btnKeluar').onclick = async () => { if (sb) await sb.auth.signOut(); location.href = 'index.html'; };
 
 const TAB = {
-  gl: [['Persetujuan', halPersetujuan], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
-  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Periode', halPeriode],
+  gl: [['Persetujuan', halPersetujuan], ['Verifikasi Wajah', halVerifikasiWajah], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
+  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Verifikasi Wajah', halVerifikasiWajah], ['Periode', halPeriode],
           ['Area Kerja', halArea], ['Pengguna', halPengguna], ['Percobaan Ditolak', halDitolak], ['Pengaturan', halPengaturan]],
   demo: [['Rekap & Cetak', halRekap]],
 };
@@ -235,6 +236,54 @@ async function halVerifikasi(el) {
 }
 
 // ------------------------------------------------------------------
+// GL/Admin: verifikasi wajah hasil daftar mandiri di kiosk
+// ------------------------------------------------------------------
+async function halVerifikasiWajah(el) {
+  const { data, error } = await sb.from('absen_karyawan')
+    .select('id,nama,jabatan,kategori,gl_user,wajah_foto_path,wajah_terverifikasi,device_didaftar_at')
+    .eq('aktif', true).not('wajah_template', 'is', null).order('device_didaftar_at', { ascending: false });
+  if (error) {
+    el.innerHTML = `<div class="kartu">Fitur ini butuh pembaruan database (migrasi 8) yang belum terpasang.<br><span class="kecil">${esc(error.message)}</span></div>`;
+    return;
+  }
+  const daftar = data.filter((k) => saya.peran === 'admin' || !k.gl_user || k.gl_user === saya.uid);
+  const menunggu = daftar.filter((k) => !k.wajah_terverifikasi);
+  const kartu = (k) => `
+    <div class="orang ${k.wajah_terverifikasi ? 'putus-hadir' : ''}">
+      <div class="kepala"><span class="nama">${esc(k.nama)}</span><span class="kecil">${esc(k.kategori)} · ${esc(k.jabatan)}</span></div>
+      <div style="display:flex;gap:10px;margin:8px 0;align-items:flex-start">
+        ${k.wajah_foto_path ? `<img data-foto="${esc(k.wajah_foto_path)}" style="width:130px;height:130px;object-fit:cover;border-radius:8px;cursor:zoom-in">` : '<div class="kecil">tanpa foto</div>'}
+        <div class="kecil">Didaftarkan:<br>${k.device_didaftar_at ? new Date(k.device_didaftar_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : '-'}</div>
+      </div>
+      <div class="tombol-putus">
+        ${k.wajah_terverifikasi ? '<span class="label-kecil">terverifikasi</span>' : `<button data-ok="${k.id}" class="dipilih">Setujui — ini benar ${esc(k.nama)}</button>`}
+        <button data-tolak="${k.id}" class="t-tolak">${k.wajah_terverifikasi ? 'Hapus wajah' : 'Tolak'}</button>
+      </div>
+    </div>`;
+  el.innerHTML = `
+    <div class="kartu"><h3>Menunggu verifikasi (${menunggu.length})</h3>
+      <p class="kecil">Karyawan yang mendaftar wajah sendiri di kiosk. Pastikan foto benar orangnya. Absen mereka tetap tercatat, tapi ditandai sampai diverifikasi. Kalau ditolak, wajah dihapus dan harus daftar ulang.</p>
+      <div class="daftar-gl">${menunggu.map(kartu).join('') || '<p class="kecil">Tidak ada pendaftaran baru.</p>'}</div></div>
+    <div class="kartu"><h3>Sudah terverifikasi</h3>
+      <div class="daftar-gl">${daftar.filter((k) => k.wajah_terverifikasi).map(kartu).join('') || '<p class="kecil">Belum ada.</p>'}</div></div>
+    <dialog id="dlgFoto"><img alt=""></dialog>`;
+  $('#dlgFoto').onclick = () => $('#dlgFoto').close();
+  el.querySelectorAll('img[data-foto]').forEach(async (img) => {
+    img.src = await fotoUrl(img.dataset.foto);
+    img.onclick = () => { $('#dlgFoto img').src = img.src; $('#dlgFoto').showModal(); };
+  });
+  el.querySelectorAll('[data-ok]').forEach((b) => b.onclick = () => aman(async () => {
+    cek(await sb.rpc('absen_verifikasi_wajah', { p_karyawan: b.dataset.ok, p_setuju: true }));
+    toast('Wajah diverifikasi'); halVerifikasiWajah(el);
+  }));
+  el.querySelectorAll('[data-tolak]').forEach((b) => b.onclick = () => aman(async () => {
+    if (!confirm('Hapus wajah ini? Karyawan harus daftar ulang di kiosk.')) return;
+    cek(await sb.rpc('absen_verifikasi_wajah', { p_karyawan: b.dataset.tolak, p_setuju: false }));
+    toast('Wajah dihapus'); halVerifikasiWajah(el);
+  }));
+}
+
+// ------------------------------------------------------------------
 // Rekap & cetak
 // ------------------------------------------------------------------
 async function halRekap(el) {
@@ -300,7 +349,7 @@ async function halKaryawan(el) {
           <td>${esc(k.nama)}</td><td>${esc(k.jabatan)}</td><td>${esc(k.kategori)}</td>
           <td class="r">${k.tarif_harian ? Number(k.tarif_harian).toLocaleString('id-ID') : '<span class="kecil">default</span>'}</td>
           <td>${esc(namaGL.get(k.gl_user) || 'Semua')}</td>
-          <td>${k.wajah_template ? '<span class="label-kecil">wajah terdaftar</span>' : '<span class="label-kecil bahaya">wajah belum</span>'}</td>
+          <td>${!k.wajah_template ? '<span class="label-kecil bahaya">wajah belum</span>' : k.wajah_terverifikasi === false ? '<span class="label-kecil bahaya">menunggu verifikasi</span>' : '<span class="label-kecil">wajah terdaftar</span>'}</td>
           <td>${k.aktif ? 'Aktif' : 'Nonaktif'}</td>
           <td style="white-space:nowrap"><button class="tipis" data-ubah="${k.id}" style="color:var(--hijau2)">Ubah</button>
             ${k.device_id ? `<button class="tipis" data-lepas="${k.id}" style="color:var(--merah)">Lepas HP</button>` : ''}</td>
@@ -505,9 +554,18 @@ async function halPengaturan(el) {
       <p class="kecil">Contoh continuous form ½ halaman: 241 × 140 mm (9,5 × 5,5 inci). Di dialog cetak pilih ukuran kertas yang sama & skala 100%.</p>
     </div>
     <div class="kartu">
+      <h3>PIN pengawas kiosk</h3>
+      <form id="sPin" class="baris">
+        <label>PIN baru (4–8 angka) <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></label>
+        <button type="submit">Ganti PIN</button>
+      </form>
+      <p class="kecil">Dipakai di HP kiosk untuk menu pengawas (registrasi ulang wajah, ganti akun). PIN awal 2580 — segera ganti. HP kiosk memakai PIN baru setelah "Muat ulang data".</p>
+    </div>
+    <div class="kartu">
       <h3>Ambang anti-curang</h3>
       <form id="sAmbang" class="baris">
         <label>Skor kemiripan wajah minimum (0–1) <input type="number" step="0.01" name="min_skor" value="${wajah.min_skor}"></label>
+        <label>Selisih minimum dengan orang kedua <input type="number" step="0.01" name="selisih_min" value="${wajah.selisih_min ?? 0.08}"></label>
         <label>Akurasi GPS maksimum (m) <input type="number" name="akurasi_max_m" value="${gps.akurasi_max_m}"></label>
         <label>Ditandai offline jika terkirim setelah (jam) <input type="number" name="telat_kirim_jam" value="${gps.telat_kirim_jam}"></label>
         <button type="submit">Simpan</button>
@@ -538,9 +596,14 @@ async function halPengaturan(el) {
     e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
     await simpanSetting('slip_kertas', { lebar_mm: +d.lebar_mm, tinggi_mm: +d.tinggi_mm, margin_mm: +d.margin_mm }); toast('Tersimpan');
   });
+  $('#sPin').onsubmit = (e) => aman(async () => {
+    e.preventDefault();
+    cek(await sb.rpc('absen_set_pin_kiosk', { p_pin: new FormData(e.target).get('pin') }));
+    e.target.reset(); toast('PIN kiosk diganti');
+  });
   $('#sAmbang').onsubmit = (e) => aman(async () => {
     e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
-    await simpanSetting('ambang_wajah', { min_skor: +d.min_skor });
+    await simpanSetting('ambang_wajah', { min_skor: +d.min_skor, selisih_min: +d.selisih_min });
     await simpanSetting('ambang_gps', { akurasi_max_m: +d.akurasi_max_m, telat_kirim_jam: +d.telat_kirim_jam }); toast('Tersimpan');
   });
   el.querySelectorAll('.simpan-ttd').forEach((b) => b.onclick = () => aman(async () => {

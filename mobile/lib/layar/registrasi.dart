@@ -12,7 +12,10 @@ import 'pemindai.dart';
 
 /// Daftar karyawan + status registrasi wajah.
 class LayarDaftarRegistrasi extends StatefulWidget {
-  const LayarDaftarRegistrasi({super.key});
+  /// true = daftar mandiri oleh karyawan: hanya nama yang belum punya wajah,
+  /// hasilnya menunggu verifikasi GL. false = pengawas (PIN): siapa saja.
+  final bool mandiri;
+  const LayarDaftarRegistrasi({super.key, this.mandiri = false});
   @override
   State<LayarDaftarRegistrasi> createState() => _LayarDaftarRegistrasiState();
 }
@@ -20,12 +23,15 @@ class LayarDaftarRegistrasi extends StatefulWidget {
 class _LayarDaftarRegistrasiState extends State<LayarDaftarRegistrasi> {
   @override
   Widget build(BuildContext context) {
-    final daftar = DataKiosk.i.karyawan;
-    final sudah = daftar.where((k) => k.terdaftar).length;
+    final semua = DataKiosk.i.karyawan;
+    final daftar = widget.mandiri ? semua.where((k) => !k.terdaftar).toList() : semua;
+    final sudah = semua.where((k) => k.terdaftar).length;
     return Scaffold(
-      appBar: AppBar(title: Text('Registrasi wajah ($sudah/${daftar.length})')),
+      appBar: AppBar(title: Text(widget.mandiri ? 'Daftar wajah — pilih namamu' : 'Registrasi wajah ($sudah/${semua.length})')),
       body: daftar.isEmpty
-          ? const Center(child: Text('Belum ada data karyawan. Tambahkan di web admin lalu muat ulang data.'))
+          ? Center(child: Text(widget.mandiri
+              ? 'Semua karyawan sudah terdaftar. Kalau namamu tidak ada, hubungi admin.'
+              : 'Belum ada data karyawan. Tambahkan di web admin lalu muat ulang data.'))
           : ListView.separated(
               itemCount: daftar.length,
               separatorBuilder: (_, _) => const Divider(height: 1),
@@ -39,12 +45,21 @@ class _LayarDaftarRegistrasiState extends State<LayarDaftarRegistrasi> {
                   ),
                   title: Text(k.nama),
                   subtitle: Text('${k.kategori} · ${k.jabatan}'),
-                  trailing: k.terdaftar
-                      ? const Chip(label: Text('Terdaftar'), avatar: Icon(Icons.check, color: Colors.green))
-                      : const Chip(label: Text('Belum')),
+                  trailing: !k.terdaftar
+                      ? const Chip(label: Text('Belum'))
+                      : k.terverifikasi
+                          ? const Chip(label: Text('Terdaftar'), avatar: Icon(Icons.check, color: Colors.green))
+                          : const Chip(label: Text('Menunggu GL')),
                   onTap: () async {
-                    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => LayarRegistrasiWajah(karyawan: k)));
-                    if (ok == true && mounted) setState(() {});
+                    final ok = await Navigator.push<bool>(context,
+                        MaterialPageRoute(builder: (_) => LayarRegistrasiWajah(karyawan: k, mandiri: widget.mandiri)));
+                    if (ok == true && context.mounted) {
+                      if (widget.mandiri) {
+                        Navigator.pop(context);
+                      } else {
+                        setState(() {});
+                      }
+                    }
                   },
                 );
               },
@@ -56,7 +71,8 @@ class _LayarDaftarRegistrasiState extends State<LayarDaftarRegistrasi> {
 /// Ambil 3 foto (lurus, toleh kiri, toleh kanan) → 3 vektor wajah.
 class LayarRegistrasiWajah extends StatefulWidget {
   final KaryawanKiosk karyawan;
-  const LayarRegistrasiWajah({super.key, required this.karyawan});
+  final bool mandiri;
+  const LayarRegistrasiWajah({super.key, required this.karyawan, this.mandiri = false});
   @override
   State<LayarRegistrasiWajah> createState() => _LayarRegistrasiWajahState();
 }
@@ -119,6 +135,7 @@ class _LayarRegistrasiWajahState extends State<LayarRegistrasiWajah> {
     }
     setState(() => _pesan = 'Menyimpan ke server…');
     try {
+      if (!await Sesi.pastikanLogin()) throw Exception('tidak tersambung ke server');
       final path = '${k.id}/daftar/${const Uuid().v4()}.jpg';
       await sb.storage.from(bucketFoto).upload(path, File(_foto.first));
       final template = {
@@ -130,14 +147,16 @@ class _LayarRegistrasiWajahState extends State<LayarRegistrasiWajah> {
       final lokal = '${dir.path}/foto_daftar/${k.id}.jpg';
       await Directory('${dir.path}/foto_daftar').create(recursive: true);
       await File(_foto.first).copy(lokal);
-      await DataKiosk.i.setelahRegistrasi(k.id, _vektor, path, lokal);
+      await DataKiosk.i.setelahRegistrasi(k.id, _vektor, path, lokal, terverifikasi: !widget.mandiri);
       if (!mounted) return;
       await showDialog(
         context: context,
         builder: (c) => AlertDialog(
           icon: const Icon(Icons.check_circle, color: Colors.green, size: 48),
           title: Text('${k.nama} terdaftar'),
-          content: const Text('Mulai sekarang cukup scan wajah di layar absen.'),
+          content: Text(widget.mandiri
+              ? 'Kamu sudah bisa absen dengan scan wajah. GL akan memverifikasi pendaftaran ini.'
+              : 'Mulai sekarang cukup scan wajah di layar absen.'),
           actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
         ),
       );

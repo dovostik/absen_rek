@@ -106,6 +106,7 @@ class Akar extends StatefulWidget {
 
 class _AkarState extends State<Akar> with WidgetsBindingObserver {
   Profil? _profil;
+  String? _akunKiosk; // terisi = HP ini kiosk → selalu langsung ke layar absen
   bool _memuat = true;
   StreamSubscription? _koneksi;
   Timer? _berkala;
@@ -126,12 +127,34 @@ class _AkarState extends State<Akar> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed) Antrean.i.kirim();
   }
 
-  Future<void> _muatProfil() async {
+  Future<void> _muatProfil({String? email, String? sandi}) async {
     setState(() => _memuat = true);
+    _akunKiosk = await Sesi.namaAkunKiosk();
+    if (_akunKiosk != null) {
+      // Mode kiosk: tidak perlu menunggu login/profil
+      if (mounted) setState(() => _memuat = false);
+      return;
+    }
     final p = sb.auth.currentSession == null ? null : await Sesi.muatProfil();
+    if (p != null && ['kiosk', 'gl', 'admin'].contains(p.peran)) {
+      if (email != null && sandi != null) {
+        await Sesi.aturModeKiosk(email, sandi, p.nama);
+        _akunKiosk = p.nama;
+      } else {
+        // Pembaruan dari versi lama: sandi belum tersimpan → login sekali lagi
+        await Sesi.keluar();
+        if (mounted) setState(() { _profil = null; _memuat = false; });
+        return;
+      }
+    }
     if (!mounted) return;
     setState(() { _profil = p; _memuat = false; });
     if (p != null) Antrean.i.kirim();
+  }
+
+  Future<void> _keluarKiosk() async {
+    await Sesi.keluarKiosk();
+    _muatProfil();
   }
 
   Future<void> _keluar() async {
@@ -164,7 +187,10 @@ class _AkarState extends State<Akar> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (_memuat) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (sb.auth.currentSession == null) return LayarLogin(onMasuk: _muatProfil);
+    if (_akunKiosk != null) return LayarKiosk(namaAkun: _akunKiosk!, onKeluar: _keluarKiosk);
+    if (sb.auth.currentSession == null) {
+      return LayarLogin(onMasuk: (e, s) => _muatProfil(email: e, sandi: s));
+    }
     final p = _profil;
     if (p == null) {
       return _pesan('Akun ini belum diberi peran oleh admin, atau belum pernah tersambung internet.');
@@ -172,11 +198,6 @@ class _AkarState extends State<Akar> with WidgetsBindingObserver {
     switch (p.peran) {
       case 'karyawan':
         return Beranda(profil: p, onKeluar: _keluar);
-      case 'kiosk':
-      case 'gl':
-      case 'admin':
-        // HP absen nursery: login sekali dengan akun GL/admin web GIS
-        return LayarKiosk(profil: p, onKeluar: _keluar);
       default:
         return _pesan('Akun ini belum punya peran di aplikasi absen.');
     }

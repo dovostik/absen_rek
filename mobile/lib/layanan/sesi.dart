@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:android_id/android_id.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -109,5 +110,55 @@ class Sesi {
     final sp = await SharedPreferences.getInstance();
     await sp.remove(_kunciProfil);
     await sb.auth.signOut();
+  }
+
+  // ---------------- mode kiosk ----------------
+  static const _aman = FlutterSecureStorage();
+  static const _kunciMode = 'mode_kiosk';
+  static const _kunciNamaAkun = 'kiosk_nama_akun';
+
+  /// Simpan akun kiosk (terenkripsi Android Keystore) supaya aplikasi bisa
+  /// login ulang sendiri tanpa pengawas.
+  static Future<void> aturModeKiosk(String email, String sandi, String namaAkun) async {
+    await _aman.write(key: 'kiosk_email', value: email);
+    await _aman.write(key: 'kiosk_sandi', value: sandi);
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool(_kunciMode, true);
+    await sp.setString(_kunciNamaAkun, namaAkun);
+  }
+
+  static Future<String?> namaAkunKiosk() async {
+    final sp = await SharedPreferences.getInstance();
+    return (sp.getBool(_kunciMode) ?? false) ? (sp.getString(_kunciNamaAkun) ?? 'Kiosk') : null;
+  }
+
+  static Future<void> keluarKiosk() async {
+    await _aman.deleteAll();
+    final sp = await SharedPreferences.getInstance();
+    await sp.remove(_kunciMode);
+    await sp.remove(_kunciNamaAkun);
+    await keluar();
+  }
+
+  /// Pastikan ada sesi login yang masih berlaku: perpanjang sesi, atau
+  /// login ulang memakai akun kiosk tersimpan. false = offline/akun salah.
+  static Future<bool> pastikanLogin() async {
+    final s = sb.auth.currentSession;
+    if (s != null && !s.isExpired) return true;
+    if (s != null) {
+      try {
+        await sb.auth.refreshSession().timeout(const Duration(seconds: 12));
+        return true;
+      } catch (_) {}
+    }
+    final email = await _aman.read(key: 'kiosk_email');
+    final sandi = await _aman.read(key: 'kiosk_sandi');
+    if (email == null || sandi == null) return false;
+    try {
+      await sb.auth.signInWithPassword(email: email, password: sandi).timeout(const Duration(seconds: 15));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 }

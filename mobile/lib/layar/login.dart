@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../layanan/sesi.dart';
 
 class LayarLogin extends StatefulWidget {
-  final VoidCallback onMasuk;
+  final void Function(String email, String sandi) onMasuk;
   const LayarLogin({super.key, required this.onMasuk});
 
   @override
@@ -20,7 +20,7 @@ class _LayarLoginState extends State<LayarLogin> {
     setState(() { _proses = true; _galat = null; });
     try {
       await sb.auth.signInWithPassword(email: _email.text.trim(), password: _sandi.text);
-      widget.onMasuk();
+      widget.onMasuk(_email.text.trim(), _sandi.text);
     } catch (e) {
       setState(() => _galat = 'Gagal masuk. Periksa email/kata sandi dan internet.');
     } finally {
@@ -61,7 +61,8 @@ class _LayarLoginState extends State<LayarLogin> {
                 child: _proses ? const CircularProgressIndicator() : const Text('Masuk'),
               ),
               const SizedBox(height: 16),
-              const Text('Login pertama kali butuh internet. Setelah itu absen tetap bisa dilakukan tanpa sinyal.',
+              const Text('Penyetelan HP kiosk: login SEKALI dengan akun GL/admin (atau akun kiosk). '
+                  'Setelah itu aplikasi selalu langsung terbuka ke layar absen dan login ulang sendiri.',
                   textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
             ],
           ),

@@ -3,13 +3,22 @@
 Flutter. Dipasang di **satu HP kiosk** (aset nursery). Login sekali dengan akun **GL/admin web GIS**.
 
 ## Alur
-1. **Daftarkan HP kiosk**: Menu → *Daftarkan HP ini sebagai kiosk* (sekali).
-2. **Registrasi wajah** (GL/admin): Menu → *Registrasi wajah* → pilih nama → 3 foto otomatis
-   (lurus + kedip, toleh ke satu sisi, toleh ke sisi lain). Butuh internet.
+0. **Setel sekali**: login dengan akun GL/admin/kiosk. Akun disimpan terenkripsi di HP; sejak itu aplikasi
+   **selalu langsung membuka layar absen** dan login ulang sendiri kalau sesi habis — tanpa pengawas.
+1. **Daftarkan HP kiosk**: Menu → *Daftarkan HP ini sebagai kiosk* (PIN pengawas).
+2. **Daftar wajah**:
+   - *Mandiri* (tanpa PIN): Menu → *Daftar wajah (karyawan baru)* → hanya nama yang belum punya wajah.
+     Absen langsung tercatat, ditandai **menunggu verifikasi GL** (web → Verifikasi Wajah).
+   - *Pengawas* (PIN): registrasi / ulang wajah siapa saja, langsung terverifikasi.
+   3 foto otomatis (lurus + cek asli, toleh ke satu sisi, toleh ke sisi lain). Butuh internet.
 3. **Absen**: karyawan berdiri di depan HP → kedip → foto otomatis → wajah dikenali tanpa memilih nama →
    layar menampilkan **foto, nama, tanggal & jam** + MASUK / PULANG.
    - Belum absen hari ini → MASUK; sudah masuk ≥ 60 menit → PULANG; scan ulang < 60 menit diabaikan.
    - Tidak dikenali → bisa *Pilih nama* (tetap dikirim dengan data wajah; server menilai & GL memeriksa).
+
+## PIN pengawas
+Menu pengawas (registrasi ulang, daftarkan kiosk, ganti akun) butuh PIN. PIN awal **2580** — ganti di
+web → Pengaturan → PIN pengawas kiosk. PIN dicek di HP (hash), jadi tetap jalan offline.
 
 ## Keamanan
 - Kedip wajib sebelum foto (foto cetak tidak bisa berkedip).
