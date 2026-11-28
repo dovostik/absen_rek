@@ -41,6 +41,12 @@ Upah default Rp130.000/hari (bisa diubah per kategori atau per karyawan).
 
 ## Pemasangan
 
+### Status pemasangan
+- Database terpasang di project Supabase **webgis-reklamasi-hm** (berbagi akun login dengan web GIS).
+- Area kerja absen otomatis = polygon tabel `blok` web GIS (layer perawatan, bastl, berhasil; toleransi 30 m),
+  diatur di `absen_setting.area_blok_webgis`. Area tambahan (nursery, camp) lewat tab *Area Kerja*.
+- `web/js/config.js` dan APK sudah berisi alamat server ini.
+
 ### 1. Database (Supabase)
 1. Buat project Supabase (gratis) atau pakai project yang sudah ada — semua tabel memakai
    prefix `absen_`, jadi aman berdampingan dengan aplikasi lain.

@@ -64,3 +64,4 @@ table.data th { font-size: 12px; text-transform: uppercase; color: var(--abu); l
 dialog { border: 0; border-radius: 10px; padding: 0; max-width: 92vw; }
 dialog img { display: block; max-width: 92vw; max-height: 85vh; }
 .orang .foto-daftar { width: 34px; height: 34px; object-fit: cover; border-radius: 50%; vertical-align: middle; margin-right: 8px; cursor: zoom-in; }
+[hidden] { display: none !important; }
