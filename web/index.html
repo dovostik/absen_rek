@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Absen Reklamasi HM</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#1f3b2d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Absen Rek">
+  <link rel="apple-touch-icon" href="ikon/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="ikon/favicon-32.png">
   <link rel="stylesheet" href="css/app.css">
   <script src="js/config.js"></script>
 </head>
@@ -36,5 +43,15 @@
 
   <div id="toast" class="toast" hidden></div>
   <script type="module" src="js/app.js"></script>
+  <button id="btnPasang" class="kuning" hidden style="position:fixed;right:14px;bottom:14px;z-index:9;box-shadow:0 2px 8px rgba(0,0,0,.25)">Pasang ikon di HP</button>
+  <script>
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    // Tombol "Pasang ikon di HP" (Chrome Android/desktop); di iPhone: Bagikan → Tambahkan ke Layar Utama
+    let tawaran = null;
+    const btn = document.getElementById('btnPasang');
+    addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); tawaran = e; btn.hidden = false; });
+    btn.onclick = async () => { if (!tawaran) return; tawaran.prompt(); await tawaran.userChoice; tawaran = null; btn.hidden = true; };
+    addEventListener('appinstalled', () => { btn.hidden = true; });
+  </script>
 </body>
 </html>
