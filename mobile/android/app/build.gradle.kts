@@ -52,6 +52,11 @@ android {
             // Tanpa file itu, jatuh ke kunci debug (hanya untuk uji coba).
             signingConfig = if (kunciProps.isNotEmpty()) signingConfigs.getByName("rilis")
                             else signingConfigs.getByName("debug")
+            // Jangan kecilkan/acak kode: R8 membuang kelas ML Kit sehingga
+            // pendeteksi wajah gagal (NullPointerException getClass()).
+            isMinifyEnabled = false
+            isShrinkResources = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
