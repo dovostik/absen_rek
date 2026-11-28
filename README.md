@@ -18,7 +18,7 @@ format meniru Excel rekapan yang selama ini dipakai.
 | Kategori | Dibayar oleh | Cetakan |
 |---|---|---|
 | Harian **Hajak** | Tim reklamasi | Rekap + slip per orang |
-| Harian **Sabuh** | Tim reklamasi | Rekap + slip per orang + **fee kepala desa** Rp10.000 × hari masuk warga |
+| Harian **Sabuh** | Tim reklamasi | Rekap + slip per orang + **rekap fee khusus** untuk Martoyo (Rp10.000 × hari masuk warga, A4 portrait) |
 | Harian **Enviro** | HRD | Rekap saja (disetor ke HRD) |
 
 Upah default Rp130.000/hari (bisa diubah per kategori atau per karyawan).

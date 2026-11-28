@@ -104,9 +104,10 @@ export function hitungRekap({ periode, kategori, karyawan, harian }) {
 
   const totalHk = baris.reduce((s, b) => s + b.hk, 0);
   const totalThp = baris.reduce((s, b) => s + b.thp, 0);
-  const fee = Number(kategori.fee_desa_per_hari) > 0
-    ? { harga: Number(kategori.fee_desa_per_hari), jumlahHari: totalHk,
-        total: totalHk * Number(kategori.fee_desa_per_hari), penerima: kategori.penerima_fee }
+  const hargaFee = Number(kategori.fee_desa_per_hari) || 0;
+  const fee = hargaFee > 0
+    ? { harga: hargaFee, jumlahHari: totalHk, total: totalHk * hargaFee, penerima: kategori.penerima_fee,
+        baris: baris.map((b) => ({ no: b.no, nama: b.nama, jabatan: b.jabatan, hk: b.hk, jumlah: b.hk * hargaFee })) }
     : null;
 
   return { tanggal, baris, totalHk, totalThp, fee, belumDiputus };

@@ -39,8 +39,18 @@ body { margin: 0; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; 
 .matriks tfoot td { border-left: 0; border-right: 0; border-bottom: 0; }
 .matriks tfoot td.catatan { font-size: 7.5pt; }
 .matriks tfoot td.uang { border: .6pt solid #000; }
-.fee { margin-top: 3mm; border-collapse: collapse; font-size: 8pt; }
-.fee td { border: .6pt solid #000; padding: 1.5pt 6pt; min-width: 22mm; }
+
+/* ---------- REKAP FEE (A4 portrait) ---------- */
+.rekap-fee { width: 210mm; min-height: 297mm; padding: 15mm 12mm; font-size: 10pt; }
+.rekap-fee h1 { text-align: center; font-size: 12pt; margin: 0 0 6mm; }
+.isian-fee { border-collapse: collapse; margin-bottom: 4mm; }
+.isian-fee td { padding: .5mm 2mm .5mm 0; }
+.rekap-fee .fee-tabel th, .rekap-fee .fee-tabel td { padding: 2pt 4pt; }
+.rekap-fee .fee-tabel th { font-weight: 700; }
+.rekap-fee .fee-tabel tfoot td { border: .6pt solid #000; }
+.rekap-fee .fee-tabel td.uang { min-width: 28mm; }
+.catatan-fee { font-size: 9pt; margin: 3mm 0 0; }
+.rekap-fee .ttd { font-size: 9pt; }
 .ttd-baris { display: flex; justify-content: space-between; margin-top: 5mm; }
 .ttd { flex: 1; text-align: center; font-size: 8pt; }
 .ttd .tempat { text-align: left; padding-left: 4mm; height: 4mm; }

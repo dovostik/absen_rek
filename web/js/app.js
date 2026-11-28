@@ -354,6 +354,7 @@ async function halRekap(el) {
       <label>Kategori <select id="rKat">${kategori.map((k) => `<option value="${k.kode}">${esc(k.nama)}${k.digaji_oleh === 'hrd' ? ' (gaji HRD)' : ''}</option>`).join('')}</select></label>
       <button id="rRekap">Cetak Rekap (A4)</button>
       <button id="rSlip" class="kuning">Cetak Slip Gaji</button>
+      <button id="rFee" class="tipis" style="color:var(--hijau2)">Cetak Rekap Fee</button>
     </div>
     <div class="pratinjau"><iframe id="rFrame" style="width:100%;height:75vh;border:0"></iframe></div>`;
   const url = (jenis) => `cetak.html?periode=${$('#rPeriode').value}&kat=${$('#rKat').value}&jenis=${jenis}${MODE_DEMO ? '&demo=1' : ''}`;
@@ -361,12 +362,15 @@ async function halRekap(el) {
     const kat = kategori.find((k) => k.kode === $('#rKat').value);
     $('#rSlip').disabled = !kat.cetak_slip;
     $('#rSlip').title = kat.cetak_slip ? '' : 'Digaji HRD — cukup rekap';
+    $('#rFee').hidden = !(Number(kat.fee_desa_per_hari) > 0);
+    $('#rFee').textContent = `Cetak Rekap Fee${kat.penerima_fee ? ' — ' + kat.penerima_fee : ''}`;
     $('#rFrame').src = url('rekap');
   };
   $('#rPeriode').onchange = segarkan;
   $('#rKat').onchange = segarkan;
   $('#rRekap').onclick = () => window.open(url('rekap') + '&auto=1');
   $('#rSlip').onclick = () => window.open(url('slip') + '&auto=1');
+  $('#rFee').onclick = () => window.open(url('fee') + '&auto=1');
   if (MODE_DEMO) {
     // Demo: periode Sep untuk Hajak, Jun untuk Sabuh
     $('#rKat').onchange = () => { $('#rPeriode').value = $('#rKat').value === 'SABUH' ? 'p-jun' : 'p-sep'; segarkan(); };
@@ -727,11 +731,12 @@ async function halPengaturan(el) {
     </div>
     <div class="kartu">
       <h3>Kategori harian</h3>
-      <table class="data"><thead><tr><th>Kategori</th><th>Judul rekap</th><th class="r">Upah default</th><th class="r">Fee desa/orang/hari</th><th>Digaji oleh</th><th></th></tr></thead>
+      <table class="data"><thead><tr><th>Kategori</th><th>Judul rekap</th><th class="r">Upah default</th><th class="r">Fee/orang/hari</th><th>Penerima fee</th><th>Digaji oleh</th><th></th></tr></thead>
       <tbody>${kategori.map((k) => `<tr data-kode="${k.kode}">
         <td>${esc(k.nama)}</td><td><input name="judul_rekap" value="${esc(k.judul_rekap)}"></td>
         <td><input name="tarif_default" type="number" value="${k.tarif_default}" style="width:110px"></td>
         <td><input name="fee_desa_per_hari" type="number" value="${k.fee_desa_per_hari}" style="width:100px"></td>
+        <td><input name="penerima_fee" value="${esc(k.penerima_fee || '')}" placeholder="nama penerima" style="width:140px"></td>
         <td>${k.digaji_oleh === 'hrd' ? 'HRD (rekap saja)' : 'Reklamasi (slip)'}</td>
         <td><button class="tipis simpan-kat" style="color:var(--hijau2)">Simpan</button></td></tr>`).join('')}</tbody></table>
     </div>`;
@@ -756,7 +761,7 @@ async function halPengaturan(el) {
   }));
   el.querySelectorAll('.simpan-kat').forEach((b) => b.onclick = () => aman(async () => {
     const tr = b.closest('tr'); const v = (n) => tr.querySelector(`[name=${n}]`).value;
-    cek(await sb.from('absen_kategori').update({ judul_rekap: v('judul_rekap'), tarif_default: +v('tarif_default'), fee_desa_per_hari: +v('fee_desa_per_hari') }).eq('kode', tr.dataset.kode));
+    cek(await sb.from('absen_kategori').update({ judul_rekap: v('judul_rekap'), tarif_default: +v('tarif_default'), fee_desa_per_hari: +v('fee_desa_per_hari'), penerima_fee: v('penerima_fee').trim() || null }).eq('kode', tr.dataset.kode));
     toast('Tersimpan');
   }));
 }

@@ -7,7 +7,7 @@ const kategori = [
     tempat: 'Hajak', tarif_default: 130000, fee_desa_per_hari: 0, penerima_fee: null,
     digaji_oleh: 'reklamasi', tampil_thp: true, cetak_slip: true, urutan: 1 },
   { kode: 'SABUH', nama: 'Harian Sabuh', judul_rekap: 'ABSENSI TENAGA KERJA DESA SABUH',
-    tempat: 'Hajak', tarif_default: 130000, fee_desa_per_hari: 10000, penerima_fee: 'Kepala Desa Sabuh',
+    tempat: 'Hajak', tarif_default: 130000, fee_desa_per_hari: 10000, penerima_fee: 'Martoyo',
     digaji_oleh: 'reklamasi', tampil_thp: true, cetak_slip: true, urutan: 2 },
   { kode: 'ENVIRO', nama: 'Harian Enviro', judul_rekap: 'ABSEN KARYAWAN HARIAN ENVIRO HM',
     tempat: 'Hajak', tarif_default: 130000, fee_desa_per_hari: 0, penerima_fee: null,

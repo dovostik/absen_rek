@@ -1,4 +1,4 @@
-// Tata letak cetak: rekap absen (A4 landscape) & slip gaji per orang
+// Tata letak cetak: rekap absen (A4 landscape), rekap fee, & slip gaji per orang
 import { hitungRekap, teksPeriode, teksTempatTanggal, tglPanjang, angka, rupiah,
          teksTidakMasuk, teksTelat, keDate, HARI } from './rekap.js';
 
@@ -6,6 +6,18 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const uang = (n) => `<span class="rp">Rp</span><span class="nilai">${angka(n)}</span>`;
 
 const tglPanjangTanpaNol = (s) => tglPanjang(s).replace(/^0/, '');
+
+function htmlTtd(periode, ttd, awal = []) {
+  const kolom = [...awal, ...[...ttd].sort((a, b) => a.urutan - b.urutan)];
+  return kolom.map((t, i) => `
+    <div class="ttd">
+      <div class="tempat">${i === 0 ? esc(teksTempatTanggal(periode)) : '&nbsp;'}</div>
+      <div class="label">${esc(t.label)}</div>
+      <div class="ruang"></div>
+      <div class="nama">${esc(t.nama)}</div>
+      <div class="jabatan">${esc(t.jabatan)}</div>
+    </div>`).join('');
+}
 
 export function htmlRekap(bahan) {
   const { periode, kategori, ttd } = bahan;
@@ -34,22 +46,7 @@ export function htmlRekap(bahan) {
     ? 'Note : Rekap kehadiran diserahkan ke HRD untuk penggajian'
     : `Note : Penggajian pada tanggal ${tglPanjangTanpaNol(periode.tgl_gaji)} tanda terima gaji terlampir`;
 
-  const fee = r.fee ? `
-    <table class="fee">
-      <tr><td>Jumlah hari</td><td class="r">${angka(r.fee.jumlahHari)}</td></tr>
-      <tr><td>Harga</td><td class="r">${angka(r.fee.harga)}</td></tr>
-      <tr><td class="b">THP${r.fee.penerima ? ` (${esc(r.fee.penerima)})` : ''}</td><td class="r b">${angka(r.fee.total)}</td></tr>
-    </table>` : '';
-
-  const kolomTtd = ttd.sort((a, b) => a.urutan - b.urutan).map((t, i) => `
-    <div class="ttd">
-      <div class="tempat">${i === 0 ? esc(teksTempatTanggal(periode)) : '&nbsp;'}</div>
-      <div class="label">${esc(t.label)}</div>
-      <div class="ruang"></div>
-      <div class="nama">${esc(t.nama)}</div>
-      <div class="jabatan">${esc(t.jabatan)}</div>
-    </div>`).join('');
-
+  const kolomTtd = htmlTtd(periode, ttd);
   const peringatan = r.belumDiputus
     ? `<div class="peringatan layar">⚠ ${r.belumDiputus} hari-orang belum diputuskan GL — sel kosong dihitung tidak masuk.</div>` : '';
 
@@ -83,8 +80,36 @@ export function htmlRekap(bahan) {
         </tr>
       </tfoot>
     </table>
-    ${fee}
     <div class="ttd-baris">${kolomTtd}</div>
+  </section>`;
+}
+
+// Rekap khusus fee tenaga kerja (mis. Harian Sabuh → diterima Martoyo)
+export function htmlRekapFee(bahan) {
+  const { periode, kategori, ttd } = bahan;
+  const r = hitungRekap(bahan);
+  if (!r.fee) return `<section class="hal rekap-fee"><p>${esc(kategori.nama)} tidak memakai fee.</p></section>`;
+  const f = r.fee;
+  const peringatan = r.belumDiputus
+    ? `<div class="peringatan layar">⚠ ${r.belumDiputus} hari-orang belum diputuskan GL — sel kosong dihitung tidak masuk.</div>` : '';
+  const penerima = { label: 'Diterima oleh,', nama: f.penerima || '', jabatan: `Penerima fee ${kategori.nama}` };
+  return `
+  <section class="hal rekap-fee">
+    ${peringatan}
+    <h1>REKAP FEE TENAGA KERJA ${esc(kategori.nama.toUpperCase())}</h1>
+    <table class="isian-fee">
+      <tr><td>Penerima fee</td><td>:</td><td class="b">${esc(f.penerima || '-')}</td></tr>
+      <tr><td>Periode</td><td>:</td><td>${esc(teksPeriode(periode))}</td></tr>
+      <tr><td>Besaran fee</td><td>:</td><td>${esc(rupiah(f.harga))} / orang / hari masuk</td></tr>
+    </table>
+    <table class="matriks fee-tabel">
+      <thead><tr><th class="no">No.</th><th>Nama Tenaga Kerja</th><th>Jabatan</th><th>Hari Masuk</th><th>Fee / Hari</th><th>Jumlah Fee</th></tr></thead>
+      <tbody>${f.baris.map((b) => `<tr><td class="c">${b.no}</td><td>${esc(b.nama)}</td><td>${esc(b.jabatan)}</td>
+        <td class="c b">${angka(b.hk)}</td><td class="uang">${uang(f.harga)}</td><td class="uang">${uang(b.jumlah)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="3" class="b">Total</td><td class="c b">${angka(f.jumlahHari)}</td><td></td><td class="uang b">${uang(f.total)}</td></tr></tfoot>
+    </table>
+    <p class="catatan-fee">Note : Fee dibayarkan kepada ${esc(f.penerima || '-')} pada tanggal ${tglPanjangTanpaNol(periode.tgl_gaji)}</p>
+    <div class="ttd-baris">${htmlTtd(periode, ttd, [penerima])}</div>
   </section>`;
 }
 
@@ -136,8 +161,8 @@ export function htmlSlip(bahan) {
 
   if (r.fee) {
     slips.push(slip({
-      judul: 'SLIP FEE KEPALA DESA',
-      nama: r.fee.penerima || 'Kepala Desa',
+      judul: 'SLIP FEE TENAGA KERJA',
+      nama: r.fee.penerima || '-',
       jabatan: `Fee tenaga kerja ${kategori.nama}`,
       periodeTeks,
       besaran: `${rupiah(r.fee.harga)}/Orang/Hari`,
@@ -152,6 +177,7 @@ export function htmlSlip(bahan) {
 // CSS @page sesuai jenis cetakan (dipasang dinamis di cetak.html)
 export function cssHalaman(jenis, setting) {
   if (jenis === 'rekap') return '@page { size: A4 landscape; margin: 10mm 8mm; }';
+  if (jenis === 'fee') return '@page { size: A4 portrait; margin: 15mm 12mm; }';
   const k = setting.slip_kertas || { lebar_mm: 241, tinggi_mm: 93, margin_mm: 4 };
   return `@page { size: ${k.lebar_mm}mm ${k.tinggi_mm}mm; margin: ${k.margin_mm}mm; }
           .slip { width: ${k.lebar_mm - 2 * k.margin_mm}mm; height: ${k.tinggi_mm - 2 * k.margin_mm - 0.5}mm; }`;
