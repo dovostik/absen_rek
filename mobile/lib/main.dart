@@ -143,8 +143,8 @@ class _GerbangState extends State<Gerbang> with WidgetsBindingObserver {
               const SizedBox(height: 12),
               Text(
                 reset
-                    ? 'Aplikasi dipasang ulang. Admin/GL: buka website absen-rek.pages.dev → tab HP Kiosk → Hapus HP ini, lalu buka aplikasi lagi.'
-                    : 'Admin/GL: buka website absen-rek.pages.dev → tab HP Kiosk → Setujui HP ini.\nLayar absen terbuka otomatis setelah disetujui.',
+                    ? 'Aplikasi dipasang ulang. Admin: buka website absen-rek.pages.dev → tab HP Kiosk → Hapus HP ini, lalu buka aplikasi lagi.'
+                    : 'Admin: buka website absen-rek.pages.dev → tab HP Kiosk → Setujui HP ini.\nLayar absen terbuka otomatis setelah disetujui.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 16),
               ),

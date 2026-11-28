@@ -65,10 +65,20 @@ class DataKiosk {
   double minSkor = 0.55;
   double selisihMin = 0.08;
   String jamMasuk = '07:00';
+  String jamPulang = '16:00';
   int toleransiMenit = 0;
   String status = 'baru';
   String namaKiosk = '';
   bool? tersambung;
+
+  /// Menit pulang lebih awal dari jam pulang (0 = tidak).
+  int hitungPulangCepat(DateTime waktuUtc) {
+    final wib = waktuUtc.toUtc().add(offsetWib);
+    final b = jamPulang.split(':');
+    final pulang = DateTime.utc(wib.year, wib.month, wib.day, int.parse(b[0]), int.parse(b.length > 1 ? b[1] : '0'));
+    final selisih = pulang.difference(wib).inMinutes;
+    return selisih > 0 ? selisih : 0;
+  }
 
   Map<String, List<List<double>>> get template =>
       {for (final k in karyawan.where((k) => k.terdaftar)) k.id: k.template};
@@ -94,6 +104,7 @@ class DataKiosk {
     minSkor = (j['minSkor'] as num?)?.toDouble() ?? minSkor;
     selisihMin = (j['selisihMin'] as num?)?.toDouble() ?? selisihMin;
     jamMasuk = j['jamMasuk'] ?? jamMasuk;
+    jamPulang = j['jamPulang'] ?? jamPulang;
     toleransiMenit = j['toleransiMenit'] ?? toleransiMenit;
     status = j['status'] ?? status;
     namaKiosk = j['namaKiosk'] ?? namaKiosk;
@@ -106,6 +117,7 @@ class DataKiosk {
       'minSkor': minSkor,
       'selisihMin': selisihMin,
       'jamMasuk': jamMasuk,
+      'jamPulang': jamPulang,
       'toleransiMenit': toleransiMenit,
       'status': status,
       'namaKiosk': namaKiosk,
@@ -168,6 +180,7 @@ class DataKiosk {
       final jk = j['jam_kerja'];
       if (jk is Map) {
         jamMasuk = jk['masuk'] ?? jamMasuk;
+        jamPulang = jk['pulang'] ?? jamPulang;
         toleransiMenit = (jk['toleransi_menit'] as num?)?.toInt() ?? toleransiMenit;
       }
       await _simpan();

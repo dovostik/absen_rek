@@ -149,7 +149,12 @@ class _LayarKioskState extends State<LayarKiosk> {
     await Antrean.i.tambah(item);
     // Tampilkan hasil segera; pengiriman berjalan di belakang
     final telat = jenis == 'masuk' ? DataKiosk.i.hitungTelat(waktu) : 0;
-    final teksTelat = telat > 0 ? 'TERLAMBAT $telat MENIT\n' : '';
+    final cepat = jenis == 'pulang' ? DataKiosk.i.hitungPulangCepat(waktu) : 0;
+    final teksTelat = telat > 0
+        ? 'TERLAMBAT $telat MENIT\n'
+        : cepat > 0
+            ? 'PULANG LEBIH AWAL $cepat MENIT\n'
+            : '';
     _tampil(_HasilScan(karyawan: k, fotoScan: lokal, judul: jenis == 'masuk' ? 'ABSEN MASUK' : 'ABSEN PULANG',
         warna: jenis == 'masuk' ? (telat > 0 ? Colors.amber.shade900 : Colors.green.shade700) : Colors.orange.shade800,
         waktu: waktu, keterangan: '${teksTelat}Mengirim…'));

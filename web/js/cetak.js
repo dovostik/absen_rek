@@ -152,7 +152,7 @@ export function htmlSlip(bahan) {
 // CSS @page sesuai jenis cetakan (dipasang dinamis di cetak.html)
 export function cssHalaman(jenis, setting) {
   if (jenis === 'rekap') return '@page { size: A4 landscape; margin: 10mm 8mm; }';
-  const k = setting.slip_kertas || { lebar_mm: 241, tinggi_mm: 140, margin_mm: 8 };
+  const k = setting.slip_kertas || { lebar_mm: 241, tinggi_mm: 93, margin_mm: 4 };
   return `@page { size: ${k.lebar_mm}mm ${k.tinggi_mm}mm; margin: ${k.margin_mm}mm; }
-          .slip { height: ${k.tinggi_mm - 2 * k.margin_mm - 1}mm; }`;
+          .slip { width: ${k.lebar_mm - 2 * k.margin_mm}mm; height: ${k.tinggi_mm - 2 * k.margin_mm - 0.5}mm; }`;
 }

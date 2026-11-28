@@ -57,6 +57,6 @@ const ttd = [
   { urutan: 4, label: 'Diketahui Oleh,', nama: 'Augustinus M.Harjanto', jabatan: 'KTT - PT HM', kategori: null },
 ];
 
-const setting = { slip_kertas: { lebar_mm: 241, tinggi_mm: 140, margin_mm: 8 } };
+const setting = { slip_kertas: { lebar_mm: 241, tinggi_mm: 93, margin_mm: 4 } };
 
 export const DEMO = { kategori, periode, karyawan, harian, ttd, setting };

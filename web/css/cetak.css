@@ -47,20 +47,21 @@ body { margin: 0; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; 
 .ttd .ruang { height: 16mm; }
 .ttd .nama { font-weight: 700; text-decoration: underline; }
 
-/* ---------- SLIP (kertas karbon, ukuran diatur di Pengaturan) ---------- */
-.slip { width: 225mm; height: 124mm; font-size: 11pt; padding: 4mm 6mm; display: flex; flex-direction: column; }
-.slip .judul { font-weight: 700; margin-bottom: 7mm; }
+/* ---------- SLIP — continuous form K3/3: 241 × 93 mm (9,5 × 11/3 inci) ---------- */
+.slip { width: 233mm; height: 84.5mm; overflow: hidden; font-size: 9.5pt; line-height: 1.25;
+  padding: 2mm 4mm; display: flex; flex-direction: column; }
+.slip .judul { font-weight: 700; font-size: 10.5pt; margin-bottom: 2mm; }
 .slip .isian { border-collapse: collapse; }
-.slip .isian td { padding: .6mm 1.5mm .6mm 0; vertical-align: top; }
-.slip .isian td:first-child { width: 30mm; }
-.slip .jarak { display: inline-block; min-width: 14mm; text-align: right; padding-right: 2mm; }
-.slip .bawah { display: flex; justify-content: space-between; margin-top: 8mm; }
+.slip .isian td { padding: .2mm 1.5mm .2mm 0; vertical-align: top; }
+.slip .isian td:first-child { width: 26mm; }
+.slip .jarak { display: inline-block; min-width: 10mm; text-align: right; padding-right: 2mm; }
+.slip .bawah { display: flex; justify-content: space-between; align-items: flex-end; margin-top: auto; }
 .slip .kiri { width: 55%; }
 .slip .kanan { width: 40%; text-align: center; }
-.slip .oval { margin-top: 5mm; display: inline-flex; gap: 14mm; justify-content: space-between; align-items: center;
-  min-width: 62mm; padding: 3mm 7mm; border: 1.4pt solid #000; border-radius: 50%; font-size: 14pt; font-weight: 700; }
-.slip .ruang-ttd { height: 14mm; }
-.slip .penerima { display: inline-block; min-width: 45mm; border-top: .6pt dotted #000; padding-top: 1mm; }
+.slip .oval { margin-top: 1.5mm; display: inline-flex; gap: 12mm; justify-content: space-between; align-items: center;
+  min-width: 58mm; padding: 1.8mm 6mm; border: 1.2pt solid #000; border-radius: 50%; font-size: 12.5pt; font-weight: 700; }
+.slip .ruang-ttd { height: 9mm; }
+.slip .penerima { display: inline-block; min-width: 45mm; border-top: .6pt dotted #000; padding-top: .5mm; }
 
 @media print {
   body { background: #fff; }
