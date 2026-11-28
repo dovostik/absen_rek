@@ -75,6 +75,7 @@ const _teksAlasan = {
   'akurasi_gps_buruk': 'GPS kurang akurat',
   'liveness_gagal': 'Cek wajah gagal',
   'wajah_tidak_cocok': 'Wajah tidak cocok',
+  'wajah_belum_diregistrasi': 'Wajah belum diregistrasi',
   'hp_bukan_milik_karyawan': 'HP ini bukan milik karyawan tsb',
   'hp_belum_didaftarkan': 'HP belum didaftarkan',
   'hp_belum_diverifikasi': 'HP belum diverifikasi GL',

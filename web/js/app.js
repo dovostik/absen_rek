@@ -23,6 +23,7 @@ const ALASAN = {
   hp_bukan_milik_karyawan: 'HP orang lain', hp_belum_didaftarkan: 'HP belum didaftarkan',
   hp_belum_diverifikasi: 'HP belum diverifikasi GL',
   kiosk_tidak_terdaftar: 'Kiosk tak terdaftar', waktu_tidak_wajar: 'Waktu tidak wajar',
+  wajah_belum_diregistrasi: 'Wajah belum diregistrasi',
 };
 const teksAlasan = (a) => (a || []).map((x) => `<span class="label-kecil bahaya">${esc(ALASAN[x] || x)}</span>`).join('');
 
@@ -62,8 +63,8 @@ $('#formLogin').onsubmit = async (e) => {
 $('#btnKeluar').onclick = async () => { if (sb) await sb.auth.signOut(); location.href = 'index.html'; };
 
 const TAB = {
-  gl: [['Persetujuan', halPersetujuan], ['Verifikasi HP', halVerifikasi], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
-  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Verifikasi HP', halVerifikasi], ['Periode', halPeriode],
+  gl: [['Persetujuan', halPersetujuan], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
+  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Periode', halPeriode],
           ['Area Kerja', halArea], ['Pengguna', halPengguna], ['Percobaan Ditolak', halDitolak], ['Pengaturan', halPengaturan]],
   demo: [['Rekap & Cetak', halRekap]],
 };
@@ -161,6 +162,8 @@ async function muatPersetujuan(tanggal) {
         ${l?.foto_path ? `<img data-foto="${esc(l.foto_path)}" alt="selfie">` : ''}
         <b>${judul}</b><br>${l ? jam(l.waktu_gps) : '<span class="kecil">belum absen</span>'}
         ${l ? `<br><a target="_blank" href="https://maps.google.com/?q=${l.lat},${l.lon}">peta</a>` : ''}
+        ${l?.skor_wajah != null ? `<span class="label-kecil">wajah ${Math.round(l.skor_wajah * 100)}%</span>` : ''}
+        ${l?.area_blok ? `<span class="label-kecil">${esc(l.area_blok)}</span>` : ''}
         ${l?.via === 'kiosk' ? '<span class="label-kecil">kiosk</span>' : ''}
         ${l?.offline ? '<span class="label-kecil">terkirim telat (offline)</span>' : ''}
       </div>`;
@@ -291,18 +294,18 @@ async function halKaryawan(el) {
       </form>
     </div>
     <div class="kartu" style="overflow:auto">
-      <table class="data"><thead><tr><th>Nama</th><th>Jabatan</th><th>Kategori</th><th class="r">Upah/hari</th><th>GL</th><th>HP & wajah</th><th>Status</th><th></th></tr></thead>
+      <table class="data"><thead><tr><th>Nama</th><th>Jabatan</th><th>Kategori</th><th class="r">Upah/hari</th><th>GL</th><th>Wajah</th><th>Status</th><th></th></tr></thead>
       <tbody>${karyawan.map((k) => `
         <tr>
           <td>${esc(k.nama)}</td><td>${esc(k.jabatan)}</td><td>${esc(k.kategori)}</td>
           <td class="r">${k.tarif_harian ? Number(k.tarif_harian).toLocaleString('id-ID') : '<span class="kecil">default</span>'}</td>
           <td>${esc(namaGL.get(k.gl_user) || 'Semua')}</td>
-          <td>${!k.device_id ? '<span class="label-kecil bahaya">belum daftar</span>' : k.device_terverifikasi ? '<span class="label-kecil">terverifikasi</span>' : '<span class="label-kecil bahaya">menunggu verifikasi</span>'}</td>
+          <td>${k.wajah_template ? '<span class="label-kecil">wajah terdaftar</span>' : '<span class="label-kecil bahaya">wajah belum</span>'}</td>
           <td>${k.aktif ? 'Aktif' : 'Nonaktif'}</td>
           <td style="white-space:nowrap"><button class="tipis" data-ubah="${k.id}" style="color:var(--hijau2)">Ubah</button>
             ${k.device_id ? `<button class="tipis" data-lepas="${k.id}" style="color:var(--merah)">Lepas HP</button>` : ''}</td>
         </tr>`).join('')}</tbody></table>
-      <p class="kecil">Karyawan mendaftarkan HP & foto wajahnya sendiri di aplikasi Android, lalu GL/admin memverifikasi di tab Verifikasi HP. "Lepas HP" dipakai kalau karyawan ganti HP.</p>
+      <p class="kecil">Wajah karyawan diregistrasi di HP kiosk nursery (Menu → Registrasi wajah) oleh GL/admin. Absen dilakukan dengan scan wajah di kiosk.</p>
     </div>`;
   const f = $('#kForm');
   f.onreset = () => { $('#kJudul').textContent = 'Tambah karyawan'; f.id.value = ''; };
@@ -437,14 +440,14 @@ async function halPengguna(el) {
         <label>Karyawan (untuk peran karyawan) <select name="karyawan"><option value="">—</option>${karyawan.map((k) => `<option value="${k.id}">${esc(k.nama)}</option>`).join('')}</select></label>
         <button type="submit">Simpan</button>
       </form>
-      <p class="kecil">Akun dibuat dulu di Supabase → Authentication → Add user (centang Auto Confirm). Untuk karyawan tanpa email bisa pakai email buatan, mis. <code>rondo@absen-hm.id</code>.</p>
+      <p class="kecil">Pakai akun web GIS yang sudah ada. Karyawan tidak perlu akun — mereka absen dengan scan wajah di HP kiosk nursery, yang login memakai akun GL/admin.</p>
     </div>
     <div class="kartu"><table class="data"><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Karyawan</th></tr></thead>
     <tbody>${pengguna.map((p) => `<tr><td>${esc(p.nama)}</td><td>${esc(p.email)}</td><td>${esc(p.peran)}</td><td>${esc(namaK.get(p.karyawan_id) || '')}</td></tr>`).join('')}</tbody></table></div>
     <div class="kartu">
       <h3>HP Kiosk di area kerja</h3>
       <form id="dForm" class="baris">
-        <label>ID perangkat (tampil di aplikasi Android) <input name="device_id" required></label>
+        <label>ID perangkat (atau daftarkan langsung dari HP kiosk: Menu → Daftarkan HP ini) <input name="device_id" required></label>
         <label>Nama <input name="nama" placeholder="Kiosk Blok A" required></label>
         <button type="submit">Daftarkan</button>
       </form>

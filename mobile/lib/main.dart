@@ -173,9 +173,12 @@ class _AkarState extends State<Akar> with WidgetsBindingObserver {
       case 'karyawan':
         return Beranda(profil: p, onKeluar: _keluar);
       case 'kiosk':
+      case 'gl':
+      case 'admin':
+        // HP absen nursery: login sekali dengan akun GL/admin web GIS
         return LayarKiosk(profil: p, onKeluar: _keluar);
       default:
-        return _pesan('Akun ${p.peran.toUpperCase()} dipakai lewat web admin/GL, bukan aplikasi absen.');
+        return _pesan('Akun ini belum punya peran di aplikasi absen.');
     }
   }
 

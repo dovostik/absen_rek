@@ -11,7 +11,7 @@ format meniru Excel rekapan yang selama ini dipakai.
 |---|---|
 | `supabase/migrations/` | Skema database, validasi anti-curang, RLS (jalankan berurutan) |
 | `web/` | Web admin & GL (HTML + JS statis, tanpa build) |
-| `mobile/` | Aplikasi Android (Flutter): absen karyawan, mode kiosk, antrean offline — lihat `mobile/README.md` |
+| `mobile/` | Aplikasi Android (Flutter) untuk **HP kiosk nursery**: registrasi wajah, scan & kenali wajah otomatis, antrean offline — lihat `mobile/README.md` |
 
 ## Kategori harian
 
@@ -43,8 +43,9 @@ Upah default Rp130.000/hari (bisa diubah per kategori atau per karyawan).
 
 ### Status pemasangan
 - Database terpasang di project Supabase **webgis-reklamasi-hm** (berbagi akun login dengan web GIS).
-- Area kerja absen otomatis = polygon tabel `blok` web GIS (layer perawatan, bastl, berhasil; toleransi 30 m),
-  diatur di `absen_setting.area_blok_webgis`. Area tambahan (nursery, camp) lewat tab *Area Kerja*.
+- Absen dilakukan di **satu HP kiosk di nursery**; area absen = polygon `nursery_fitur` web GIS (toleransi 50 m,
+  `absen_setting.area_nursery_webgis`). Opsi area blok reklamasi tersedia tapi dimatikan (`area_blok_webgis`).
+- Karyawan **tidak perlu akun**: wajah diregistrasi sekali di kiosk, lalu cukup scan wajah.
 - `web/js/config.js` dan APK sudah berisi alamat server ini.
 
 ### 1. Database (Supabase)
