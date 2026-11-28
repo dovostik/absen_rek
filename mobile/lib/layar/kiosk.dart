@@ -19,9 +19,7 @@ import 'widget.dart';
 /// Kiosk absen nursery: buka aplikasi → scan wajah → otomatis dikenali →
 /// tampil foto, nama, tanggal & jam. Masuk/pulang ditentukan otomatis.
 class LayarKiosk extends StatefulWidget {
-  final String namaAkun;
-  final VoidCallback onKeluar;
-  const LayarKiosk({super.key, required this.namaAkun, required this.onKeluar});
+  const LayarKiosk({super.key});
 
   @override
   State<LayarKiosk> createState() => _LayarKioskState();
@@ -201,37 +199,11 @@ class _LayarKioskState extends State<LayarKiosk> {
   }
 
   // ---------------- menu ----------------
-  /// Minta PIN pengawas (dicek di HP, jalan offline).
-  Future<bool> _mintaPin() async {
-    final ctrl = TextEditingController();
-    final pin = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('PIN pengawas'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-          maxLength: 8,
-          decoration: const InputDecoration(hintText: 'Masukkan PIN'),
-          onSubmitted: (v) => Navigator.pop(c, v),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(c, ctrl.text), child: const Text('OK')),
-        ],
-      ),
-    );
-    if (pin == null) return false;
-    final ok = DataKiosk.i.cekPin(pin.trim());
-    if (!ok && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('PIN salah')));
-    return ok;
-  }
-
   Future<void> _menu() async {
     setState(() => _aktif = false);
     final adaBelum = DataKiosk.i.karyawan.any((k) => !k.terdaftar);
+    final dev = await Sesi.deviceId();
+    if (!mounted) return;
     final pilih = await showModalBottomSheet<String>(
       context: context,
       builder: (c) => SafeArea(
@@ -239,37 +211,27 @@ class _LayarKioskState extends State<LayarKiosk> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             ListTile(
               leading: const Icon(Icons.person_add),
-              title: const Text('Daftar wajah (karyawan baru)'),
-              subtitle: Text(adaBelum ? 'Untuk yang belum terdaftar — diverifikasi GL' : 'Semua karyawan sudah terdaftar'),
+              title: const Text('Daftar wajah (crew baru)', style: TextStyle(fontSize: 18)),
+              subtitle: Text(adaBelum ? 'Untuk yang belum terdaftar' : 'Semua crew sudah terdaftar'),
               enabled: adaBelum,
-              onTap: () => Navigator.pop(c, 'mandiri'),
+              onTap: () => Navigator.pop(c, 'daftar'),
             ),
             ListTile(leading: const Icon(Icons.today), title: const Text('Absen hari ini'), onTap: () => Navigator.pop(c, 'riwayat')),
-            ListTile(leading: const Icon(Icons.sync), title: const Text('Muat ulang data & kirim antrean'), onTap: () => Navigator.pop(c, 'sync')),
+            ListTile(leading: const Icon(Icons.sync), title: const Text('Muat ulang data & kirim'), onTap: () => Navigator.pop(c, 'sync')),
             const Divider(),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: Align(alignment: Alignment.centerLeft, child: Text('Pengawas (butuh PIN)', style: TextStyle(color: Colors.grey))),
+            ListTile(
+              dense: true,
+              title: Text(DataKiosk.i.namaKiosk.isEmpty ? 'Kiosk' : DataKiosk.i.namaKiosk),
+              subtitle: Text('ID HP: $dev\nPengaturan, verifikasi wajah & persetujuan ada di website absen-rek.pages.dev'),
             ),
-            ListTile(leading: const Icon(Icons.face_retouching_natural), title: const Text('Registrasi / ulang wajah siapa saja'), onTap: () => Navigator.pop(c, 'reg')),
-            if (DataKiosk.i.kioskTerdaftar != true)
-              ListTile(leading: const Icon(Icons.phone_android), title: const Text('Daftarkan HP ini sebagai kiosk'), onTap: () => Navigator.pop(c, 'kiosk')),
-            ListTile(leading: const Icon(Icons.logout), title: Text('Ganti akun kiosk (${widget.namaAkun})'), onTap: () => Navigator.pop(c, 'keluar')),
           ]),
         ),
       ),
     );
     if (!mounted) return;
-    if (const ['reg', 'kiosk', 'keluar'].contains(pilih) && !await _mintaPin()) {
-      if (mounted) setState(() => _aktif = true);
-      return;
-    }
-    if (!mounted) return;
-    if (pilih == 'reg' || pilih == 'riwayat' || pilih == 'mandiri') setState(() => _kameraLepas = true);
+    if (pilih == 'daftar' || pilih == 'riwayat') setState(() => _kameraLepas = true);
     switch (pilih) {
-      case 'mandiri':
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => const LayarDaftarRegistrasi(mandiri: true)));
-      case 'reg':
+      case 'daftar':
         await Navigator.push(context, MaterialPageRoute(builder: (_) => const LayarDaftarRegistrasi()));
       case 'riwayat':
         await Navigator.push(context, MaterialPageRoute(builder: (_) => _LayarRiwayat(hari: _hariIni)));
@@ -277,40 +239,16 @@ class _LayarKioskState extends State<LayarKiosk> {
         final ok = await DataKiosk.i.segarkan();
         await Antrean.i.kirim();
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Data diperbarui' : 'Offline — memakai data tersimpan')));
-      case 'kiosk':
-        await _daftarKiosk();
-      case 'keluar':
-        widget.onKeluar();
-        return;
     }
     if (mounted) setState(() { _aktif = true; _kameraLepas = false; });
-  }
-
-  Future<void> _daftarKiosk() async {
-    final ctrl = TextEditingController(text: 'Kiosk Nursery');
-    final nama = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Daftarkan HP kiosk'),
-        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Nama kiosk')),
-        actions: [FilledButton(onPressed: () => Navigator.pop(c, ctrl.text.trim()), child: const Text('Daftarkan'))],
-      ),
-    );
-    if (nama == null || nama.isEmpty) return;
-    try {
-      await DataKiosk.i.daftarkanKiosk(nama);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('HP terdaftar sebagai kiosk')));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
-    }
   }
 
   // ---------------- tampilan ----------------
   @override
   Widget build(BuildContext context) {
     final belumAdaWajah = DataKiosk.i.template.isEmpty;
-    final peringatan = DataKiosk.i.kioskTerdaftar == false
-        ? 'HP ini belum terdaftar sebagai kiosk → Menu → Daftarkan HP ini (PIN)'
+    final peringatan = DataKiosk.i.status != 'aktif'
+        ? 'HP ini dinonaktifkan / belum disetujui di website — absen disimpan dulu di HP'
         : DataKiosk.i.tersambung == false && Antrean.i.jumlahMenunggu > 0
             ? 'Belum tersambung server — absen tersimpan di HP & terkirim otomatis nanti'
             : GpsKiosk.i.galat ?? (GpsKiosk.i.terakhir == null ? 'Menunggu sinyal GPS…' : null);
@@ -375,7 +313,7 @@ class _LayarKioskState extends State<LayarKiosk> {
               style: FilledButton.styleFrom(minimumSize: const Size(260, 56)),
               onPressed: () async {
                 setState(() => _kameraLepas = true);
-                await Navigator.push(context, MaterialPageRoute(builder: (_) => const LayarDaftarRegistrasi(mandiri: true)));
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => const LayarDaftarRegistrasi()));
                 if (mounted) setState(() => _kameraLepas = false);
               },
               icon: const Icon(Icons.person_add),

@@ -64,8 +64,8 @@ $('#formLogin').onsubmit = async (e) => {
 $('#btnKeluar').onclick = async () => { if (sb) await sb.auth.signOut(); location.href = 'index.html'; };
 
 const TAB = {
-  gl: [['Persetujuan', halPersetujuan], ['Verifikasi Wajah', halVerifikasiWajah], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
-  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Verifikasi Wajah', halVerifikasiWajah], ['Periode', halPeriode],
+  gl: [['Persetujuan', halPersetujuan], ['Verifikasi Wajah', halVerifikasiWajah], ['HP Kiosk', halKiosk], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
+  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Verifikasi Wajah', halVerifikasiWajah], ['HP Kiosk', halKiosk], ['Periode', halPeriode],
           ['Area Kerja', halArea], ['Pengguna', halPengguna], ['Percobaan Ditolak', halDitolak], ['Pengaturan', halPengaturan]],
   demo: [['Rekap & Cetak', halRekap]],
 };
@@ -287,6 +287,58 @@ async function halVerifikasiWajah(el) {
 }
 
 // ------------------------------------------------------------------
+// Admin/GL: HP kiosk (tanpa login) — setujui, nonaktifkan, hapus
+// ------------------------------------------------------------------
+async function halKiosk(el) {
+  const daftar = cek(await sb.from('absen_perangkat')
+    .select('device_id,nama,aktif,info,diminta_at,terakhir_aktif,rahasia_hash').order('diminta_at', { ascending: false }));
+  const wkt = (t) => t ? new Date(t).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : '-';
+  const menunggu = daftar.filter((d) => !d.aktif && d.rahasia_hash);
+  const aktif = daftar.filter((d) => d.aktif);
+  const lama = daftar.filter((d) => !d.aktif && !d.rahasia_hash);
+  const baris = (d) => `
+    <tr>
+      <td><input data-nama="${esc(d.device_id)}" value="${esc(d.nama)}" style="min-width:160px"></td>
+      <td><code>${esc(d.device_id)}</code><div class="kecil">${esc(d.info || '')}</div></td>
+      <td class="kecil">Diminta: ${wkt(d.diminta_at)}<br>Terakhir aktif: ${wkt(d.terakhir_aktif)}</td>
+      <td style="white-space:nowrap">
+        ${d.aktif
+          ? `<button class="tipis" data-aktif="${esc(d.device_id)}" data-v="false" style="color:var(--merah)">Nonaktifkan</button>`
+          : d.rahasia_hash ? `<button data-aktif="${esc(d.device_id)}" data-v="true">Setujui</button>` : '<span class="kecil">versi lama</span>'}
+        <button class="tipis" data-hapus="${esc(d.device_id)}" style="color:var(--abu)">Hapus</button>
+      </td>
+    </tr>`;
+  const tabel = (arr, kosong) => arr.length
+    ? `<div style="overflow:auto"><table class="data"><thead><tr><th>Nama kiosk</th><th>ID HP</th><th>Waktu</th><th></th></tr></thead><tbody>${arr.map(baris).join('')}</tbody></table></div>`
+    : `<p class="kecil">${kosong}</p>`;
+  el.innerHTML = `
+    <div class="kartu">
+      <h3>Menunggu persetujuan (${menunggu.length})</h3>
+      <p class="kecil">HP yang baru memasang aplikasi absen muncul di sini. Cocokkan <b>ID HP</b> dengan yang tampil di layar HP, beri nama (mis. "Kiosk Nursery"), lalu <b>Setujui</b>. Aplikasi di HP langsung terbuka ke layar absen — tanpa login.</p>
+      ${tabel(menunggu, 'Tidak ada HP yang menunggu.')}
+    </div>
+    <div class="kartu"><h3>Kiosk aktif</h3>${tabel(aktif, 'Belum ada kiosk aktif.')}</div>
+    ${lama.length ? `<div class="kartu"><h3>Versi lama</h3><p class="kecil">HP dari versi aplikasi lama (pakai login) — hapus saja; pasang APK terbaru lalu setujui ulang.</p>${tabel(lama, '')}</div>` : ''}
+    <p class="kecil">Kalau aplikasi di HP kiosk dipasang ulang, HP itu harus <b>Hapus</b> dulu di sini, lalu disetujui lagi.</p>`;
+  el.querySelectorAll('[data-aktif]').forEach((b) => b.onclick = () => aman(async () => {
+    const dev = b.dataset.aktif;
+    const nama = [...el.querySelectorAll('[data-nama]')].find((x) => x.dataset.nama === dev)?.value;
+    cek(await sb.rpc('absen_kiosk_atur', { p_device: dev, p_aktif: b.dataset.v === 'true', p_nama: nama }));
+    toast(b.dataset.v === 'true' ? 'Kiosk disetujui' : 'Kiosk dinonaktifkan'); halKiosk(el);
+  }));
+  el.querySelectorAll('[data-nama]').forEach((inp) => inp.onchange = () => aman(async () => {
+    const d = daftar.find((x) => x.device_id === inp.dataset.nama);
+    cek(await sb.rpc('absen_kiosk_atur', { p_device: d.device_id, p_aktif: d.aktif, p_nama: inp.value }));
+    toast('Nama disimpan');
+  }));
+  el.querySelectorAll('[data-hapus]').forEach((b) => b.onclick = () => aman(async () => {
+    if (!confirm('Hapus HP kiosk ini? HP harus minta persetujuan lagi.')) return;
+    cek(await sb.rpc('absen_kiosk_hapus', { p_device: b.dataset.hapus }));
+    toast('Kiosk dihapus'); halKiosk(el);
+  }));
+}
+
+// ------------------------------------------------------------------
 // Rekap & cetak
 // ------------------------------------------------------------------
 async function halRekap(el) {
@@ -476,42 +528,25 @@ async function halArea(el) {
 // Admin: pengguna & peran
 // ------------------------------------------------------------------
 async function halPengguna(el) {
-  const [pengguna, perangkat] = await Promise.all([
-    sb.rpc('absen_daftar_pengguna').then(cek),
-    sb.from('absen_perangkat').select('*').order('nama').then(cek),
-  ]);
+  const pengguna = cek(await sb.rpc('absen_daftar_pengguna'));
   el.innerHTML = `
     <div class="kartu">
       <h3>Beri peran</h3>
       <form id="uForm" class="baris">
         <label>Email akun <input type="email" name="email" required></label>
         <label>Nama tampilan <input name="nama" required></label>
-        <label>Peran <select name="peran"><option value="gl">GL</option><option value="admin">Admin</option><option value="kiosk">Akun HP kiosk</option></select></label>
+        <label>Peran <select name="peran"><option value="gl">GL</option><option value="admin">Admin</option></select></label>
         <button type="submit">Simpan</button>
       </form>
-      <p class="kecil">Pakai akun web GIS yang sudah ada. Karyawan tidak perlu akun — mereka absen dengan scan wajah di HP kiosk nursery, yang login memakai akun GL/admin.</p>
+      <p class="kecil">Pakai email akun web GIS yang sudah ada. Crew harian tidak perlu akun — mereka absen dengan scan wajah di HP kiosk nursery (tanpa login).</p>
     </div>
     <div class="kartu"><table class="data"><thead><tr><th>Nama</th><th>Email</th><th>Peran</th></tr></thead>
-    <tbody>${pengguna.filter((p) => p.peran !== 'karyawan').map((p) => `<tr><td>${esc(p.nama)}</td><td>${esc(p.email)}</td><td>${esc({ gl: 'GL', admin: 'Admin', kiosk: 'Akun HP kiosk' }[p.peran] || p.peran)}</td></tr>`).join('')}</tbody></table></div>
-    <div class="kartu">
-      <h3>HP Kiosk di area kerja</h3>
-      <form id="dForm" class="baris">
-        <label>ID perangkat (atau daftarkan langsung dari HP kiosk: Menu → Daftarkan HP ini) <input name="device_id" required></label>
-        <label>Nama <input name="nama" placeholder="Kiosk Blok A" required></label>
-        <button type="submit">Daftarkan</button>
-      </form>
-      <table class="data"><tbody>${perangkat.map((d) => `<tr><td>${esc(d.nama)}</td><td><code>${esc(d.device_id)}</code></td><td>${d.aktif ? 'Aktif' : 'Nonaktif'}</td></tr>`).join('')}</tbody></table>
-    </div>`;
+    <tbody>${pengguna.filter((p) => p.peran === 'gl' || p.peran === 'admin').map((p) => `<tr><td>${esc(p.nama)}</td><td>${esc(p.email)}</td><td>${esc({ gl: 'GL', admin: 'Admin' }[p.peran])}</td></tr>`).join('')}</tbody></table></div>`;
   $('#uForm').onsubmit = (e) => aman(async () => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
     cek(await sb.rpc('absen_set_pengguna', { p_email: d.email, p_peran: d.peran, p_nama: d.nama, p_karyawan: null }));
     toast('Peran disimpan'); halPengguna(el);
-  });
-  $('#dForm').onsubmit = (e) => aman(async () => {
-    e.preventDefault();
-    cek(await sb.from('absen_perangkat').insert(Object.fromEntries(new FormData(e.target))));
-    toast('Kiosk didaftarkan'); halPengguna(el);
   });
 }
 
@@ -562,14 +597,6 @@ async function halPengaturan(el) {
       <p class="kecil">Crew yang absen masuk setelah jam masuk + toleransi tetap dihitung hadir, tapi dicatat telat (menit dihitung dari jam masuk). Catatan telat muncul di kartu persetujuan GL, kolom Telat di rekap, dan baris "Terlambat" di slip.</p>
     </div>
     <div class="kartu">
-      <h3>PIN pengawas kiosk</h3>
-      <form id="sPin" class="baris">
-        <label>PIN baru (4–8 angka) <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></label>
-        <button type="submit">Ganti PIN</button>
-      </form>
-      <p class="kecil">Dipakai di HP kiosk untuk menu pengawas (registrasi ulang wajah, ganti akun). PIN awal 2580 — segera ganti. HP kiosk memakai PIN baru setelah "Muat ulang data".</p>
-    </div>
-    <div class="kartu">
       <h3>Ambang anti-curang</h3>
       <form id="sAmbang" class="baris">
         <label>Skor kemiripan wajah minimum (0–1) <input type="number" step="0.01" name="min_skor" value="${wajah.min_skor}"></label>
@@ -607,11 +634,6 @@ async function halPengaturan(el) {
   $('#sJam').onsubmit = (e) => aman(async () => {
     e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
     await simpanSetting('jam_kerja', { masuk: d.masuk, toleransi_menit: Number(d.toleransi_menit || 0) }); toast('Jam kerja disimpan');
-  });
-  $('#sPin').onsubmit = (e) => aman(async () => {
-    e.preventDefault();
-    cek(await sb.rpc('absen_set_pin_kiosk', { p_pin: new FormData(e.target).get('pin') }));
-    e.target.reset(); toast('PIN kiosk diganti');
   });
   $('#sAmbang').onsubmit = (e) => aman(async () => {
     e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));

@@ -10,56 +10,40 @@ import '../layanan/sesi.dart';
 import '../layanan/wajah.dart';
 import 'pemindai.dart';
 
-/// Daftar karyawan + status registrasi wajah.
-class LayarDaftarRegistrasi extends StatefulWidget {
-  /// true = daftar mandiri oleh karyawan: hanya nama yang belum punya wajah,
-  /// hasilnya menunggu verifikasi GL. false = pengawas (PIN): siapa saja.
-  final bool mandiri;
-  const LayarDaftarRegistrasi({super.key, this.mandiri = false});
-  @override
-  State<LayarDaftarRegistrasi> createState() => _LayarDaftarRegistrasiState();
-}
+/// Daftar wajah mandiri: crew memilih namanya sendiri (hanya nama yang belum
+/// punya wajah). Hasilnya langsung bisa dipakai absen, lalu diverifikasi GL
+/// di website. Wajah yang salah dihapus GL di website → daftar ulang di sini.
+class LayarDaftarRegistrasi extends StatelessWidget {
+  const LayarDaftarRegistrasi({super.key});
 
-class _LayarDaftarRegistrasiState extends State<LayarDaftarRegistrasi> {
   @override
   Widget build(BuildContext context) {
-    final semua = DataKiosk.i.karyawan;
-    final daftar = widget.mandiri ? semua.where((k) => !k.terdaftar).toList() : semua;
-    final sudah = semua.where((k) => k.terdaftar).length;
+    final daftar = DataKiosk.i.karyawan.where((k) => !k.terdaftar).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.mandiri ? 'Daftar wajah — pilih namamu' : 'Registrasi wajah ($sudah/${semua.length})')),
+      appBar: AppBar(title: const Text('Daftar wajah — pilih namamu')),
       body: daftar.isEmpty
-          ? Center(child: Text(widget.mandiri
-              ? 'Semua karyawan sudah terdaftar. Kalau namamu tidak ada, hubungi admin.'
-              : 'Belum ada data karyawan. Tambahkan di web admin lalu muat ulang data.'))
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('Semua crew sudah terdaftar.\nKalau namamu tidak ada, hubungi admin.',
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 18)),
+              ),
+            )
           : ListView.separated(
               itemCount: daftar.length,
               separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (_, i) {
                 final k = daftar[i];
                 return ListTile(
-                  leading: CircleAvatar(
-                    radius: 26,
-                    backgroundImage: k.fotoLokal != null && File(k.fotoLokal!).existsSync() ? FileImage(File(k.fotoLokal!)) : null,
-                    child: k.fotoLokal == null ? Text(k.nama.substring(0, 1)) : null,
-                  ),
-                  title: Text(k.nama),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  leading: CircleAvatar(radius: 24, child: Text(k.nama.substring(0, 1), style: const TextStyle(fontSize: 20))),
+                  title: Text(k.nama, style: const TextStyle(fontSize: 20)),
                   subtitle: Text('${k.kategori} · ${k.jabatan}'),
-                  trailing: !k.terdaftar
-                      ? const Chip(label: Text('Belum'))
-                      : k.terverifikasi
-                          ? const Chip(label: Text('Terdaftar'), avatar: Icon(Icons.check, color: Colors.green))
-                          : const Chip(label: Text('Menunggu GL')),
+                  trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
-                    final ok = await Navigator.push<bool>(context,
-                        MaterialPageRoute(builder: (_) => LayarRegistrasiWajah(karyawan: k, mandiri: widget.mandiri)));
-                    if (ok == true && context.mounted) {
-                      if (widget.mandiri) {
-                        Navigator.pop(context);
-                      } else {
-                        setState(() {});
-                      }
-                    }
+                    final ok = await Navigator.push<bool>(
+                        context, MaterialPageRoute(builder: (_) => LayarRegistrasiWajah(karyawan: k)));
+                    if (ok == true && context.mounted) Navigator.pop(context);
                   },
                 );
               },
@@ -68,11 +52,10 @@ class _LayarDaftarRegistrasiState extends State<LayarDaftarRegistrasi> {
   }
 }
 
-/// Ambil 3 foto (lurus, toleh kiri, toleh kanan) → 3 vektor wajah.
+/// Ambil 3 foto (lurus, toleh ke satu sisi, toleh ke sisi lain) → 3 vektor wajah.
 class LayarRegistrasiWajah extends StatefulWidget {
   final KaryawanKiosk karyawan;
-  final bool mandiri;
-  const LayarRegistrasiWajah({super.key, required this.karyawan, this.mandiri = false});
+  const LayarRegistrasiWajah({super.key, required this.karyawan});
   @override
   State<LayarRegistrasiWajah> createState() => _LayarRegistrasiWajahState();
 }
@@ -82,6 +65,7 @@ class _LayarRegistrasiWajahState extends State<LayarRegistrasiWajah> {
   final _foto = <String>[];
   final _vektor = <List<double>>[];
   bool _aktif = true;
+  bool _gagalSimpan = false;
   String? _pesan;
 
   Pose get _pose => _urutan[_vektor.length];
@@ -109,60 +93,58 @@ class _LayarRegistrasiWajahState extends State<LayarRegistrasiWajah> {
 
   Future<void> _simpan() async {
     final k = widget.karyawan;
-    // Peringatan kalau wajah ini sangat mirip karyawan lain yang sudah terdaftar
+    // Tolak kalau wajah ini sudah terdaftar atas nama crew lain
     final lain = Map.of(DataKiosk.i.template)..remove(k.id);
-    String? mirip;
     if (lain.isNotEmpty) {
       final c = cocokkan(_vektor.first, lain, minSkor: DataKiosk.i.minSkor, selisihMin: 0);
-      if (c.karyawanId != null) mirip = DataKiosk.i.cari(c.karyawanId!)?.nama;
-    }
-    if (mirip != null && mounted) {
-      final lanjut = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('Wajah mirip karyawan lain'),
-          content: Text('Wajah ini mirip dengan $mirip yang sudah terdaftar. Pastikan orang di depan kamera benar ${k.nama}.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Ulangi')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Benar, simpan')),
-          ],
-        ),
-      );
-      if (lanjut != true) {
-        setState(() { _vektor.clear(); _foto.clear(); _aktif = true; _pesan = null; });
+      if (c.karyawanId != null) {
+        final nama = DataKiosk.i.cari(c.karyawanId!)?.nama ?? '-';
+        setState(() {
+          _pesan = 'Wajah ini sudah terdaftar sebagai $nama. Satu orang hanya boleh satu nama.';
+          _vektor.clear(); _foto.clear(); _aktif = false; _gagalSimpan = false;
+        });
         return;
       }
     }
-    setState(() => _pesan = 'Menyimpan ke server…');
+    setState(() { _pesan = 'Menyimpan ke server…'; _gagalSimpan = false; });
     try {
-      if (!await Sesi.pastikanLogin()) throw Exception('tidak tersambung ke server');
-      final path = '${k.id}/daftar/${const Uuid().v4()}.jpg';
+      final id = await Sesi.identitas();
+      final path = 'kiosk/${id['p_device']}/daftar/${k.id}/${const Uuid().v4()}.jpg';
       await sb.storage.from(bucketFoto).upload(path, File(_foto.first));
       final template = {
         'model': PengenalWajah.namaModel,
         'vektor': _vektor.map((v) => v.map((x) => double.parse(x.toStringAsFixed(6))).toList()).toList(),
       };
-      await sb.rpc('absen_daftar_wajah', params: {'p_karyawan': k.id, 'p_template': template, 'p_foto': path});
+      await sb.rpc('absen_kiosk_daftar_wajah', params: {
+        ...id, 'p_karyawan': k.id, 'p_template': template, 'p_foto': path,
+      });
       final dir = await getApplicationDocumentsDirectory();
-      final lokal = '${dir.path}/foto_daftar/${k.id}.jpg';
       await Directory('${dir.path}/foto_daftar').create(recursive: true);
+      final lokal = '${dir.path}/foto_daftar/${k.id}.jpg';
       await File(_foto.first).copy(lokal);
-      await DataKiosk.i.setelahRegistrasi(k.id, _vektor, path, lokal, terverifikasi: !widget.mandiri);
+      await DataKiosk.i.setelahRegistrasi(k.id, _vektor, path, lokal);
       if (!mounted) return;
       await showDialog(
         context: context,
         builder: (c) => AlertDialog(
-          icon: const Icon(Icons.check_circle, color: Colors.green, size: 48),
+          icon: const Icon(Icons.check_circle, color: Colors.green, size: 56),
           title: Text('${k.nama} terdaftar'),
-          content: Text(widget.mandiri
-              ? 'Kamu sudah bisa absen dengan scan wajah. GL akan memverifikasi pendaftaran ini.'
-              : 'Mulai sekarang cukup scan wajah di layar absen.'),
+          content: const Text('Sekarang kamu bisa absen dengan scan wajah.\nGL akan memeriksa pendaftaran ini di website.',
+              style: TextStyle(fontSize: 16)),
           actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
         ),
       );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) setState(() { _pesan = 'Gagal menyimpan (butuh internet): $e'; _aktif = false; });
+      if (mounted) {
+        setState(() {
+          _gagalSimpan = true;
+          _aktif = false;
+          _pesan = '$e'.contains('sudah terdaftar')
+              ? 'Nama ini sudah punya wajah. Minta GL menghapusnya di website kalau mau daftar ulang.'
+              : 'Gagal menyimpan — pastikan ada internet. ($e)';
+        });
+      }
     }
   }
 
@@ -171,7 +153,7 @@ class _LayarRegistrasiWajahState extends State<LayarRegistrasiWajah> {
     final langkah = _vektor.length;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(title: Text('Registrasi: ${widget.karyawan.nama}')),
+      appBar: AppBar(title: Text('Daftar wajah: ${widget.karyawan.nama}')),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.all(12),
@@ -196,7 +178,7 @@ class _LayarRegistrasiWajahState extends State<LayarRegistrasiWajah> {
             padding: const EdgeInsets.all(14),
             child: Text(_pesan!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
           ),
-        if (!_aktif && _pesan != null && _pesan!.startsWith('Gagal'))
+        if (_gagalSimpan)
           Padding(
             padding: const EdgeInsets.all(12),
             child: FilledButton(onPressed: _simpan, child: const Text('Coba simpan lagi')),

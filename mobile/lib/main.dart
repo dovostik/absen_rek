@@ -11,15 +11,17 @@ import 'config.dart';
 import 'layanan/antrean.dart';
 import 'layanan/data_kiosk.dart';
 import 'layanan/sesi.dart';
-import 'layar/beranda.dart';
 import 'layar/kiosk.dart';
-import 'layar/login.dart';
 
+/// Aplikasi kiosk absen nursery — TANPA LOGIN.
+/// Pertama kali dibuka: HP minta disetujui sebagai kiosk → admin/GL
+/// menyetujui di website. Setelah itu selalu langsung ke layar absen.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await initializeDateFormatting('id');
   await Antrean.i.muat();
+  await DataKiosk.i.muatLokal();
   runApp(AplikasiAbsen(siap: await _siapkanSupabase()));
 }
 
@@ -49,11 +51,124 @@ class _AplikasiAbsenState extends State<AplikasiAbsen> {
         title: 'Absen Reklamasi',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E5A43)), useMaterial3: true),
-        home: _siap ? const Akar() : LayarPengaturanAwal(onSelesai: () async {
-          final ok = await _siapkanSupabase();
-          setState(() => _siap = ok);
-        }),
+        home: _siap
+            ? const Gerbang()
+            : LayarPengaturanAwal(onSelesai: () async {
+                final ok = await _siapkanSupabase();
+                setState(() => _siap = ok);
+              }),
       );
+}
+
+/// Menentukan layar: kiosk sudah disetujui → layar absen;
+/// belum → layar menunggu persetujuan (otomatis cek tiap 10 detik).
+class Gerbang extends StatefulWidget {
+  const Gerbang({super.key});
+  @override
+  State<Gerbang> createState() => _GerbangState();
+}
+
+class _GerbangState extends State<Gerbang> with WidgetsBindingObserver {
+  StreamSubscription? _koneksi;
+  Timer? _berkala;
+  Timer? _cekStatus;
+  String? _galat;
+  String _deviceId = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _koneksi = Connectivity().onConnectivityChanged.listen((hasil) {
+      if (!hasil.contains(ConnectivityResult.none)) _sinkron();
+    });
+    _berkala = Timer.periodic(const Duration(minutes: 3), (_) => _sinkron());
+    Sesi.deviceId().then((d) => setState(() => _deviceId = d));
+    _mulai();
+  }
+
+  Future<void> _mulai() async {
+    if (DataKiosk.i.status != 'aktif') {
+      try {
+        await DataKiosk.i.minta();
+        _galat = null;
+      } catch (e) {
+        _galat = 'Belum tersambung internet. Sambungkan internet untuk mendaftarkan HP ini.';
+      }
+    }
+    await _sinkron();
+    _cekStatus?.cancel();
+    if (DataKiosk.i.status != 'aktif') {
+      _cekStatus = Timer.periodic(const Duration(seconds: 10), (_) async {
+        await _sinkron();
+        if (DataKiosk.i.status == 'aktif') _cekStatus?.cancel();
+      });
+    }
+  }
+
+  Future<void> _sinkron() async {
+    await DataKiosk.i.segarkan();
+    await Antrean.i.kirim();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) _sinkron();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _koneksi?.cancel();
+    _berkala?.cancel();
+    _cekStatus?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (DataKiosk.i.status == 'aktif') return const LayarKiosk();
+    final reset = DataKiosk.i.status == 'perlu_reset';
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(reset ? Icons.restart_alt : Icons.hourglass_top, size: 72, color: const Color(0xFF2E5A43)),
+              const SizedBox(height: 16),
+              Text(reset ? 'HP ini perlu direset di website' : 'Menunggu persetujuan',
+                  textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 12),
+              Text(
+                reset
+                    ? 'Aplikasi dipasang ulang. Admin/GL: buka website absen-rek.pages.dev → tab HP Kiosk → Hapus HP ini, lalu buka aplikasi lagi.'
+                    : 'Admin/GL: buka website absen-rek.pages.dev → tab HP Kiosk → Setujui HP ini.\nLayar absen terbuka otomatis setelah disetujui.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16),
+              ),
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(10)),
+                child: Column(children: [
+                  const Text('ID HP ini', style: TextStyle(color: Colors.grey)),
+                  SelectableText(_deviceId, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                ]),
+              ),
+              if (_galat != null) ...[
+                const SizedBox(height: 16),
+                Text(_galat!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+              ],
+              const SizedBox(height: 20),
+              FilledButton.icon(onPressed: _mulai, icon: const Icon(Icons.refresh), label: const Text('Cek lagi')),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class LayarPengaturanAwal extends StatefulWidget {
@@ -87,138 +202,12 @@ class _LayarPengaturanAwalState extends State<LayarPengaturanAwal> {
         body: ListView(padding: const EdgeInsets.all(20), children: [
           const Text('Isi sekali saja. Minta admin: Supabase → Settings → API.'),
           const SizedBox(height: 16),
-          TextField(controller: _url, decoration: const InputDecoration(labelText: 'Project URL', hintText: 'https://xxxx.supabase.co', border: OutlineInputBorder())),
+          TextField(controller: _url, decoration: const InputDecoration(labelText: 'Project URL', border: OutlineInputBorder())),
           const SizedBox(height: 12),
-          TextField(controller: _key, maxLines: 3, decoration: const InputDecoration(labelText: 'Publishable / anon key', border: OutlineInputBorder())),
+          TextField(controller: _key, maxLines: 3, decoration: const InputDecoration(labelText: 'Publishable key', border: OutlineInputBorder())),
           const SizedBox(height: 12),
           if (_galat != null) Text(_galat!, style: const TextStyle(color: Colors.red)),
           FilledButton(onPressed: _simpan, child: const Text('Simpan')),
         ]),
-      );
-}
-
-/// Menentukan layar sesuai status login & peran, plus kirim antrean
-/// otomatis setiap ada internet / aplikasi dibuka lagi.
-class Akar extends StatefulWidget {
-  const Akar({super.key});
-  @override
-  State<Akar> createState() => _AkarState();
-}
-
-class _AkarState extends State<Akar> with WidgetsBindingObserver {
-  Profil? _profil;
-  String? _akunKiosk; // terisi = HP ini kiosk → selalu langsung ke layar absen
-  bool _memuat = true;
-  StreamSubscription? _koneksi;
-  Timer? _berkala;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _koneksi = Connectivity().onConnectivityChanged.listen((hasil) {
-      if (!hasil.contains(ConnectivityResult.none)) Antrean.i.kirim();
-    });
-    _berkala = Timer.periodic(const Duration(minutes: 3), (_) => Antrean.i.kirim());
-    _muatProfil();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.resumed) Antrean.i.kirim();
-  }
-
-  Future<void> _muatProfil({String? email, String? sandi}) async {
-    setState(() => _memuat = true);
-    _akunKiosk = await Sesi.namaAkunKiosk();
-    if (_akunKiosk != null) {
-      // Mode kiosk: tidak perlu menunggu login/profil
-      if (mounted) setState(() => _memuat = false);
-      return;
-    }
-    final p = sb.auth.currentSession == null ? null : await Sesi.muatProfil();
-    if (p != null && ['kiosk', 'gl', 'admin'].contains(p.peran)) {
-      if (email != null && sandi != null) {
-        await Sesi.aturModeKiosk(email, sandi, p.nama);
-        _akunKiosk = p.nama;
-        // Daftarkan HP ini sebagai kiosk otomatis (tidak perlu langkah terpisah)
-        try {
-          await DataKiosk.i.daftarkanKiosk('Kiosk Nursery (${p.nama})');
-        } catch (_) {}
-      } else {
-        // Pembaruan dari versi lama: sandi belum tersimpan → login sekali lagi
-        await Sesi.keluar();
-        if (mounted) setState(() { _profil = null; _memuat = false; });
-        return;
-      }
-    }
-    if (!mounted) return;
-    setState(() { _profil = p; _memuat = false; });
-    if (p != null) Antrean.i.kirim();
-  }
-
-  Future<void> _keluarKiosk() async {
-    await Sesi.keluarKiosk();
-    _muatProfil();
-  }
-
-  Future<void> _keluar() async {
-    if (Antrean.i.jumlahMenunggu > 0) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('Masih ada absen belum terkirim'),
-          content: const Text('Kalau keluar sekarang, absen yang belum terkirim tetap tersimpan, tapi baru terkirim setelah akun yang sama login lagi.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tetap keluar')),
-          ],
-        ),
-      );
-      if (ok != true) return;
-    }
-    await Sesi.keluar();
-    _muatProfil();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _koneksi?.cancel();
-    _berkala?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_memuat) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (_akunKiosk != null) return LayarKiosk(namaAkun: _akunKiosk!, onKeluar: _keluarKiosk);
-    if (sb.auth.currentSession == null) {
-      return LayarLogin(onMasuk: (e, s) => _muatProfil(email: e, sandi: s));
-    }
-    final p = _profil;
-    if (p == null) {
-      return _pesan('Akun ini belum diberi peran oleh admin, atau belum pernah tersambung internet.');
-    }
-    switch (p.peran) {
-      case 'karyawan':
-        return Beranda(profil: p, onKeluar: _keluar);
-      default:
-        return _pesan('Akun ini belum punya peran di aplikasi absen.');
-    }
-  }
-
-  Widget _pesan(String teks) => Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(teks, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton(onPressed: _muatProfil, child: const Text('Coba lagi')),
-              TextButton(onPressed: _keluar, child: const Text('Keluar')),
-            ]),
-          ),
-        ),
       );
 }

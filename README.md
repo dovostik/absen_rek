@@ -46,6 +46,9 @@ Upah default Rp130.000/hari (bisa diubah per kategori atau per karyawan).
 - Absen dilakukan di **satu HP kiosk di nursery**; area absen = polygon `nursery_fitur` web GIS (toleransi 50 m,
   `absen_setting.area_nursery_webgis`). Opsi area blok reklamasi tersedia tapi dimatikan (`area_blok_webgis`).
 - Karyawan **tidak perlu akun**: wajah diregistrasi sekali di kiosk, lalu cukup scan wajah.
+- HP kiosk **tanpa login & tanpa PIN**: HP minta jadi kiosk saat pertama dibuka, disetujui GL/admin di website
+  (tab *HP Kiosk*). Semua pengaturan, verifikasi wajah, dan persetujuan absen dilakukan di website.
+- Crew terlambat tetap dihitung masuk, dengan catatan menit telat (jam masuk di *Pengaturan → Jam kerja*).
 - `web/js/config.js` dan APK sudah berisi alamat server ini.
 
 ### 1. Database (Supabase)

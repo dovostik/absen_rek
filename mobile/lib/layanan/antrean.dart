@@ -127,20 +127,25 @@ class Antrean extends ChangeNotifier {
   /// Kirim semua yang menunggu. Mengembalikan jumlah yang berhasil terkirim.
   Future<int> kirim() async {
     if (_sedangKirim || jumlahMenunggu == 0) return 0;
-    if (!await Sesi.pastikanLogin()) return 0;
     _sedangKirim = true;
     notifyListeners();
     var berhasil = 0;
+    final id = await Sesi.identitas();
     try {
       for (final it in _item.where((e) => e.status == 'menunggu').toList()) {
         try {
           // 1. Unggah selfie
           if (it.fotoPath == null) {
             final f = File(it.fotoLokal);
-            final path = '${it.karyawanId}/${it.tanggalWib}/${it.clientId}.jpg';
+            final path = 'kiosk/${id['p_device']}/${it.tanggalWib}/${it.clientId}.jpg';
             if (await f.exists()) {
-              await sb.storage.from(bucketFoto).upload(path, f,
-                  fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true));
+              try {
+                await sb.storage.from(bucketFoto).upload(path, f,
+                    fileOptions: const FileOptions(contentType: 'image/jpeg'));
+              } on StorageException catch (e) {
+                // Sudah terunggah pada percobaan sebelumnya → anggap beres
+                if (e.statusCode != '409' && !e.message.toLowerCase().contains('exist')) rethrow;
+              }
               it.fotoPath = path;
             } else {
               it.fotoPath = '';
@@ -148,7 +153,8 @@ class Antrean extends ChangeNotifier {
             await _simpan();
           }
           // 2. Kirim data absen (server memeriksa semuanya)
-          final hasil = await sb.rpc('absen_kirim', params: {
+          final hasil = await sb.rpc('absen_kiosk_kirim', params: {
+            ...id,
             'p': {...it.payload, 'foto_path': it.fotoPath},
           }).timeout(const Duration(seconds: 20));
           final m = Map<String, dynamic>.from(hasil as Map);
@@ -159,13 +165,15 @@ class Antrean extends ChangeNotifier {
           await _simpan();
           notifyListeners();
         } on PostgrestException catch (e) {
+          // HP belum/tidak lagi disetujui → simpan dulu, kirim setelah disetujui
+          if (e.message.contains('KIOSK_BELUM_DISETUJUI')) break;
           // Ditolak server karena data (bukan karena jaringan) → jangan diulang terus
           it.status = 'gagal';
           it.pesan = e.message;
           await _simpan();
           notifyListeners();
         } on StorageException catch (e) {
-          if (e.statusCode == '400' || e.statusCode == '403') {
+          if (e.statusCode == '400') {
             it.status = 'gagal';
             it.pesan = 'Foto ditolak server: ${e.message}';
             await _simpan();
