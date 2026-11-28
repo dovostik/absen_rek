@@ -36,8 +36,8 @@
       }
       document.getElementById('halaman').textContent = cssHalaman(jenis === 'slipfee' ? 'slip' : jenis, bahan.setting);
       document.getElementById('isi').innerHTML = jenis === 'rekap' ? htmlRekap(bahan) : jenis === 'fee' ? htmlRekapFee(bahan) : htmlSlip(bahan, { hanyaFee: jenis === 'slipfee' });
-      document.title = `${{ rekap: 'Rekap', fee: 'Rekap Fee', slip: 'Slip', slipfee: 'Slip Fee' }[jenis]} ${bahan.kategori.nama} ${teksPeriode(bahan.periode)}`;
-      info.textContent = `${{ rekap: 'Rekap absen (A4 landscape)', fee: 'Rekap fee (A4 portrait)', slip: 'Slip gaji per orang', slipfee: 'Slip fee (K3/3)' }[jenis]} · ${bahan.kategori.nama} · ${teksPeriode(bahan.periode)}`;
+      document.title = `${{ rekap: 'Rekap', fee: 'Rekap Bantuan Transport', slip: 'Slip', slipfee: 'Slip Bantuan Transport' }[jenis]} ${bahan.kategori.nama} ${teksPeriode(bahan.periode)}`;
+      info.textContent = `${{ rekap: 'Rekap absen (A4 landscape)', fee: 'Rekap bantuan transport (A4 portrait)', slip: 'Slip per orang', slipfee: 'Slip bantuan transport (K3/3)' }[jenis]} · ${bahan.kategori.nama} · ${teksPeriode(bahan.periode)}`;
       if (q.has('auto')) setTimeout(() => print(), 300);
     } catch (e) {
       info.textContent = 'Gagal: ' + e.message;

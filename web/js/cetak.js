@@ -1,4 +1,4 @@
-// Tata letak cetak: rekap absen (A4 landscape), rekap fee, & slip gaji per orang
+// Tata letak cetak: rekap absen (A4 landscape), rekap bantuan transport, & slip per orang
 import { hitungRekap, teksPeriode, teksTempatTanggal, tglPanjang, angka, rupiah,
          teksTidakMasuk, teksTelat, keDate, HARI } from './rekap.js';
 
@@ -84,31 +84,31 @@ export function htmlRekap(bahan) {
   </section>`;
 }
 
-// Rekap khusus fee tenaga kerja (mis. Harian Sabuh → diterima Martoyo)
+// Rekap khusus bantuan transport (mis. Harian Sabuh → diterima Martoyo)
 export function htmlRekapFee(bahan) {
   const { periode, kategori, ttd } = bahan;
   const r = hitungRekap(bahan);
-  if (!r.fee) return `<section class="hal rekap-fee"><p>${esc(kategori.nama)} tidak memakai fee.</p></section>`;
+  if (!r.fee) return `<section class="hal rekap-fee"><p>${esc(kategori.nama)} tidak memakai bantuan transport.</p></section>`;
   const f = r.fee;
   const peringatan = r.belumDiputus
     ? `<div class="peringatan layar">⚠ ${r.belumDiputus} hari-orang belum diputuskan GL — sel kosong dihitung tidak masuk.</div>` : '';
-  const penerima = { label: 'Diterima oleh,', nama: f.penerima || '', jabatan: `Penerima fee ${kategori.nama}` };
+  const penerima = { label: 'Diterima oleh,', nama: f.penerima || '', jabatan: 'Penerima Bantuan Transport' };
   return `
   <section class="hal rekap-fee">
     ${peringatan}
-    <h1>REKAP FEE TENAGA KERJA ${esc(kategori.nama.toUpperCase())}</h1>
+    <h1>REKAP BANTUAN TRANSPORT TENAGA KERJA ${esc(kategori.nama.toUpperCase())}</h1>
     <table class="isian-fee">
-      <tr><td>Penerima fee</td><td>:</td><td class="b">${esc(f.penerima || '-')}</td></tr>
+      <tr><td>Penerima</td><td>:</td><td class="b">${esc(f.penerima || '-')}</td></tr>
       <tr><td>Periode</td><td>:</td><td>${esc(teksPeriode(periode))}</td></tr>
-      <tr><td>Besaran fee</td><td>:</td><td>${esc(rupiah(f.harga))} / orang / hari masuk</td></tr>
+      <tr><td>Besaran</td><td>:</td><td>${esc(rupiah(f.harga))} / orang / hari masuk</td></tr>
     </table>
     <table class="matriks fee-tabel">
-      <thead><tr><th class="no">No.</th><th>Nama Tenaga Kerja</th><th>Jabatan</th><th>Hari Masuk</th><th>Fee / Hari</th><th>Jumlah Fee</th></tr></thead>
+      <thead><tr><th class="no">No.</th><th>Nama Tenaga Kerja</th><th>Jabatan</th><th>Hari Masuk</th><th>Bantuan / Hari</th><th>Jumlah</th></tr></thead>
       <tbody>${f.baris.map((b) => `<tr><td class="c">${b.no}</td><td>${esc(b.nama)}</td><td>${esc(b.jabatan)}</td>
         <td class="c b">${angka(b.hk)}</td><td class="uang">${uang(f.harga)}</td><td class="uang">${uang(b.jumlah)}</td></tr>`).join('')}</tbody>
       <tfoot><tr><td colspan="3" class="b">Total</td><td class="c b">${angka(f.jumlahHari)}</td><td></td><td class="uang b">${uang(f.total)}</td></tr></tfoot>
     </table>
-    <p class="catatan-fee">Note : Fee dibayarkan kepada ${esc(f.penerima || '-')} pada tanggal ${tglPanjangTanpaNol(periode.tgl_gaji)}</p>
+    <p class="catatan-fee">Note : Bantuan transport dibayarkan kepada ${esc(f.penerima || '-')} pada tanggal ${tglPanjangTanpaNol(periode.tgl_gaji)}</p>
     <div class="ttd-baris">${htmlTtd(periode, ttd, [penerima])}</div>
   </section>`;
 }
@@ -143,7 +143,7 @@ export function htmlSlip(bahan, { hanyaFee = false } = {}) {
   const r = hitungRekap(bahan);
   const periodeTeks = teksPeriode(periode);
   const tempatTanggal = teksTempatTanggal(periode);
-  if (hanyaFee && !r.fee) return `<section class="hal slip"><p>${esc(kategori.nama)} tidak memakai fee.</p></section>`;
+  if (hanyaFee && !r.fee) return `<section class="hal slip"><p>${esc(kategori.nama)} tidak memakai bantuan transport.</p></section>`;
 
   const slips = hanyaFee ? [] : r.baris.map((b) => slip({
     judul: 'SLIP GAJI HARIAN',
@@ -162,18 +162,16 @@ export function htmlSlip(bahan, { hanyaFee = false } = {}) {
 
   if (r.fee) {
     slips.push(slip({
-      judul: 'SLIP FEE TENAGA KERJA',
+      judul: 'SLIP BANTUAN TRANSPORT',
       nama: r.fee.penerima || '-',
-      jabatan: `Penerima fee tenaga kerja ${kategori.nama}`,
+      jabatan: 'Penerima Bantuan Transport',
       periodeTeks,
-      besaran: `${rupiah(r.fee.harga)}/Orang/Hari Masuk`,
+      besaran: `${rupiah(r.fee.harga)}/Orang/Hari`,
       notes: [
-        `Jumlah tenaga kerja <span class="jarak">${angka(r.fee.baris.filter((b) => b.hk > 0).length)}</span> Orang`,
-        `Total hari masuk <span class="jarak">${angka(r.fee.jumlahHari)}</span> Hari × ${rupiah(r.fee.harga)} = ${rupiah(r.fee.total)}`,
+        `Tenaga kerja ${esc(kategori.nama)} masuk <span class="jarak">${angka(r.fee.jumlahHari)}</span> Hari`,
       ],
       thp: r.fee.total,
-      labelBesaran: 'Besaran Fee',
-      labelTotal: 'Total Diterima',
+      labelBesaran: 'Besaran',
       tempatTanggal,
     }));
   }
