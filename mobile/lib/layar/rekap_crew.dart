@@ -120,6 +120,9 @@ class _LayarRekapCrewState extends State<LayarRekapCrew> {
                     child: Column(children: [
                       Text('Periode ${_tgl(d['mulai'], hari: false)} s.d. ${_tgl(d['selesai'], hari: false)}',
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                      if (d['sampai'] != null)
+                        Text('Jumlah dihitung s.d. hari ini, ${_tgl(d['sampai'], hari: false)}',
+                            style: const TextStyle(fontSize: 13, color: Colors.black54)),
                       const SizedBox(height: 8),
                       Wrap(spacing: 8, runSpacing: 6, alignment: WrapAlignment.center, children: [
                         _ringkas('Masuk', d['hadir'], Colors.green.shade100),

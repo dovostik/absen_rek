@@ -49,10 +49,12 @@ export function htmlRekap(bahan) {
   const kolomTtd = htmlTtd(periode, ttd);
   const peringatan = r.belumDiputus
     ? `<div class="peringatan layar">⚠ ${r.belumDiputus} hari-orang belum diputuskan GL — sel kosong dihitung tidak masuk.</div>` : '';
+  const infoBerjalan = r.berjalan && r.sampai
+    ? `<div class="peringatan layar" style="background:#e7f1fb;border-color:#9cc3ea">Periode masih berjalan — dihitung s.d. ${tglPanjangTanpaNol(r.sampai)}. Tanggal setelahnya belum dihitung.</div>` : '';
 
   return `
   <section class="hal rekap">
-    ${peringatan}
+    ${peringatan}${infoBerjalan}
     <h1>${esc(kategori.judul_rekap)}</h1>
     <table class="matriks">
       <thead>
@@ -92,10 +94,12 @@ export function htmlRekapFee(bahan) {
   const f = r.fee;
   const peringatan = r.belumDiputus
     ? `<div class="peringatan layar">⚠ ${r.belumDiputus} hari-orang belum diputuskan GL — sel kosong dihitung tidak masuk.</div>` : '';
+  const infoBerjalan = r.berjalan && r.sampai
+    ? `<div class="peringatan layar" style="background:#e7f1fb;border-color:#9cc3ea">Periode masih berjalan — dihitung s.d. ${tglPanjangTanpaNol(r.sampai)}. Tanggal setelahnya belum dihitung.</div>` : '';
   const penerima = { label: 'Diterima oleh,', nama: f.penerima || '', jabatan: 'Penerima Bantuan Transport' };
   return `
   <section class="hal rekap-fee">
-    ${peringatan}
+    ${peringatan}${infoBerjalan}
     <h1>REKAP BANTUAN TRANSPORT TENAGA KERJA ${esc(kategori.nama.toUpperCase())}</h1>
     <table class="isian-fee">
       <tr><td>Penerima</td><td>:</td><td class="b">${esc(f.penerima || '-')}</td></tr>

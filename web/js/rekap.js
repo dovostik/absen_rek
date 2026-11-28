@@ -77,8 +77,13 @@ export function teksTidakMasuk(tanggal) {
  * @param karyawan [{id, nama, jabatan, tarif_harian, urutan}]
  * @param harian   [{karyawan_id, tanggal, status, hk}]
  */
-export function hitungRekap({ periode, kategori, karyawan, harian }) {
+// Tanggal hari ini di WIB (UTC+7), format YYYY-MM-DD
+export const hariIniWib = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+
+export function hitungRekap({ periode, kategori, karyawan, harian }, hariIni = hariIniWib()) {
   const tanggal = rentangTanggal(periode.mulai, periode.selesai);
+  // Hanya s.d. hari ini: tanggal yang belum tiba tidak dihitung tidak masuk / belum diputuskan
+  const sudah = (t) => t <= hariIni;
   const peta = new Map(harian.map((h) => [`${h.karyawan_id}|${h.tanggal}`, h]));
   let belumDiputus = 0;
 
@@ -93,8 +98,8 @@ export function hitungRekap({ periode, kategori, karyawan, harian }) {
       if (h && h.status === 'hadir') {
         hk += Number(h.hk);
         if (Number(h.telat_menit) > 0) telat.push({ tanggal: t, menit: Number(h.telat_menit) });
-      } else tidakMasuk.push(t);
-      if (!h) belumDiputus++;
+      } else if (t < hariIni || (t === hariIni && h)) tidakMasuk.push(t); // hari ini belum selesai
+      if (!h && t < hariIni) belumDiputus++;
     }
     const tarif = Number(k.tarif_harian ?? kategori.tarif_default);
     const telatMenit = telat.reduce((s, x) => s + x.menit, 0);
@@ -110,5 +115,6 @@ export function hitungRekap({ periode, kategori, karyawan, harian }) {
         baris: baris.map((b) => ({ no: b.no, nama: b.nama, jabatan: b.jabatan, hk: b.hk, jumlah: b.hk * hargaFee })) }
     : null;
 
-  return { tanggal, baris, totalHk, totalThp, fee, belumDiputus };
+  const sampai = tanggal.filter(sudah).pop() || null; // tanggal terakhir yang dihitung
+  return { tanggal, baris, totalHk, totalThp, fee, belumDiputus, sampai, berjalan: periode.selesai > hariIni };
 }
