@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cetak — Absen Reklamasi</title>
+  <link rel="stylesheet" href="css/cetak.css">
+  <style id="halaman"></style>
+  <script src="js/config.js"></script>
+</head>
+<body>
+  <div class="toolbar">
+    <button id="btnCetak">Cetak / Simpan PDF</button>
+    <span class="info" id="info">Memuat…</span>
+  </div>
+  <main id="isi"></main>
+
+  <script type="module">
+    import { ambilBahanRekap, sb, MODE_DEMO } from './js/data.js';
+    import { htmlRekap, htmlSlip, cssHalaman } from './js/cetak.js';
+    import { teksPeriode } from './js/rekap.js';
+
+    const q = new URLSearchParams(location.search);
+    const jenis = q.get('jenis') === 'slip' ? 'slip' : 'rekap';
+    const info = document.getElementById('info');
+
+    try {
+      if (!MODE_DEMO) {
+        if (!sb) throw new Error('Supabase belum diatur di js/config.js');
+        const { data } = await sb.auth.getSession();
+        if (!data.session) { location.href = 'index.html'; throw new Error('Belum login'); }
+      }
+      const bahan = await ambilBahanRekap(q.get('periode'), q.get('kat'));
+      if (jenis === 'slip' && !bahan.kategori.cetak_slip) {
+        throw new Error(`${bahan.kategori.nama} digaji oleh HRD — tidak ada slip, cukup rekap.`);
+      }
+      document.getElementById('halaman').textContent = cssHalaman(jenis, bahan.setting);
+      document.getElementById('isi').innerHTML = jenis === 'rekap' ? htmlRekap(bahan) : htmlSlip(bahan);
+      document.title = `${jenis === 'rekap' ? 'Rekap' : 'Slip'} ${bahan.kategori.nama} ${teksPeriode(bahan.periode)}`;
+      info.textContent = `${jenis === 'rekap' ? 'Rekap absen (A4 landscape)' : 'Slip gaji per orang'} · ${bahan.kategori.nama} · ${teksPeriode(bahan.periode)}`;
+      if (q.has('auto')) setTimeout(() => print(), 300);
+    } catch (e) {
+      info.textContent = 'Gagal: ' + e.message;
+    }
+    document.getElementById('btnCetak').onclick = () => print();
+  </script>
+</body>
+</html>

@@ -1,0 +1,510 @@
+// Aplikasi web Absen Reklamasi — halaman GL (persetujuan) & Admin
+import { sb, MODE_DEMO, ambilKategori, ambilPeriode } from './data.js';
+import { teksPeriode, keISO, keDate } from './rekap.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const jam = (t) => t ? new Date(t).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) : '—';
+const hariIni = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); // WIB
+
+let saya = { uid: null, nama: '', peran: null };
+
+function toast(teks, galat = false) {
+  const t = $('#toast');
+  t.textContent = teks; t.className = 'toast' + (galat ? ' galat' : ''); t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, galat ? 6000 : 2500);
+}
+function cek({ data, error }) { if (error) throw new Error(error.message); return data; }
+async function aman(fn) { try { return await fn(); } catch (e) { toast(e.message, true); console.error(e); } }
+
+const ALASAN = {
+  fake_gps: 'Fake GPS', di_luar_area_kerja: 'Di luar area', akurasi_gps_buruk: 'GPS tidak akurat',
+  liveness_gagal: 'Bukan wajah asli', wajah_tidak_cocok: 'Wajah tidak cocok',
+  hp_bukan_milik_karyawan: 'HP orang lain', hp_belum_didaftarkan: 'HP belum didaftarkan',
+  kiosk_tidak_terdaftar: 'Kiosk tak terdaftar', waktu_tidak_wajar: 'Waktu tidak wajar',
+};
+const teksAlasan = (a) => (a || []).map((x) => `<span class="label-kecil bahaya">${esc(ALASAN[x] || x)}</span>`).join('');
+
+// ------------------------------------------------------------------
+// Login & peran
+// ------------------------------------------------------------------
+async function mulai() {
+  if (MODE_DEMO) {
+    saya = { uid: null, nama: 'Mode demo (data contoh Excel)', peran: 'demo' };
+    return tampilkanApp();
+  }
+  if (!sb) {
+    $('#layarLogin').hidden = false;
+    $('#pesanLogin').textContent = 'Supabase belum diatur di js/config.js.';
+    return;
+  }
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { $('#layarLogin').hidden = false; return; }
+  saya.uid = data.session.user.id;
+  const p = cek(await sb.from('absen_pengguna').select('nama,peran').eq('user_id', saya.uid).maybeSingle());
+  if (!p) {
+    $('#layarLogin').hidden = false;
+    $('#pesanLogin').textContent = 'Akun ini belum diberi peran oleh admin.';
+    return;
+  }
+  saya.nama = p.nama || data.session.user.email; saya.peran = p.peran;
+  tampilkanApp();
+}
+
+$('#formLogin').onsubmit = async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const { error } = await sb.auth.signInWithPassword({ email: f.get('email'), password: f.get('password') });
+  if (error) { $('#pesanLogin').textContent = 'Gagal masuk: ' + error.message; return; }
+  location.reload();
+};
+$('#btnKeluar').onclick = async () => { if (sb) await sb.auth.signOut(); location.href = 'index.html'; };
+
+const TAB = {
+  gl: [['Persetujuan', halPersetujuan], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
+  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Periode', halPeriode],
+          ['Area Kerja', halArea], ['Pengguna', halPengguna], ['Percobaan Ditolak', halDitolak], ['Pengaturan', halPengaturan]],
+  demo: [['Rekap & Cetak', halRekap]],
+};
+
+function tampilkanApp() {
+  $('#layarLogin').hidden = true;
+  $('#layarApp').hidden = false;
+  $('#akun').hidden = false;
+  $('#namaAkun').textContent = `${saya.nama} · ${saya.peran.toUpperCase()}`;
+  const daftar = TAB[saya.peran];
+  if (!daftar) {
+    $('#konten').innerHTML = `<div class="kartu">Akun ${esc(saya.peran)} dipakai di aplikasi Android untuk absen.</div>`;
+    return;
+  }
+  const nav = $('#tab');
+  nav.innerHTML = '';
+  daftar.forEach(([judul, fn], i) => {
+    const b = document.createElement('button');
+    b.textContent = judul;
+    b.onclick = () => { nav.querySelectorAll('button').forEach((x) => x.classList.remove('aktif')); b.classList.add('aktif'); aman(() => fn($('#konten'))); };
+    nav.appendChild(b);
+    if (i === 0) b.click();
+  });
+}
+
+// ------------------------------------------------------------------
+// GL: persetujuan harian
+// ------------------------------------------------------------------
+const PILIHAN = [
+  ['hadir', 1, 'Hadir'], ['hadir', 0.5, '½ Hari'], ['off', 0, 'Off'],
+  ['izin', 0, 'Izin'], ['sakit', 0, 'Sakit'], ['alpa', 0, 'Alpa'], ['tolak', 0, 'Tolak'],
+];
+
+async function fotoUrl(path) {
+  if (!path) return null;
+  const { data } = await sb.storage.from('absen-foto').createSignedUrl(path, 3600);
+  return data?.signedUrl || null;
+}
+
+async function halPersetujuan(el) {
+  el.innerHTML = `
+    <div class="kartu baris">
+      <label>Tanggal <input type="date" id="tglGL" value="${hariIni()}"></label>
+      <button id="btnMuat" class="tipis" style="color:var(--hijau2)">Muat</button>
+      <button id="btnSemua" class="kuning">Setujui semua yang masuk & pulang lengkap</button>
+    </div>
+    <div id="daftarGL" class="daftar-gl"></div>
+    <dialog id="dlgFoto"><img alt=""></dialog>`;
+  $('#dlgFoto').onclick = () => $('#dlgFoto').close();
+  const muat = () => aman(() => muatPersetujuan($('#tglGL').value));
+  $('#btnMuat').onclick = muat;
+  $('#tglGL').onchange = muat;
+  $('#btnSemua').onclick = () => aman(async () => {
+    const lengkap = [...document.querySelectorAll('.orang[data-lengkap="1"][data-putus=""]')];
+    if (!lengkap.length) return toast('Tidak ada yang perlu disetujui.');
+    await simpanPutusan(lengkap.map((o) => ({ karyawan_id: o.dataset.id, status: 'hadir', hk: 1 })), $('#tglGL').value);
+    toast(`${lengkap.length} orang disetujui hadir.`);
+    muat();
+  });
+  muat();
+}
+
+async function simpanPutusan(daftar, tanggal) {
+  const baris = daftar.map((d) => ({ ...d, tanggal, disetujui_oleh: saya.uid, disetujui_at: new Date().toISOString() }));
+  cek(await sb.from('absen_harian').upsert(baris, { onConflict: 'karyawan_id,tanggal' }));
+}
+
+async function muatPersetujuan(tanggal) {
+  const wadah = $('#daftarGL');
+  wadah.innerHTML = '<p class="kecil">Memuat…</p>';
+  const karyawan = cek(await sb.from('absen_karyawan').select('id,nama,jabatan,kategori,gl_user')
+    .eq('aktif', true).order('kategori').order('urutan').order('nama'))
+    .filter((k) => !k.gl_user || k.gl_user === saya.uid);
+  const log = cek(await sb.from('absen_log').select('*').eq('tanggal', tanggal).order('waktu_gps'));
+  const harian = cek(await sb.from('absen_harian').select('*').eq('tanggal', tanggal));
+  const putus = new Map(harian.map((h) => [h.karyawan_id, h]));
+
+  if (!karyawan.length) { wadah.innerHTML = '<p class="kecil">Belum ada karyawan.</p>'; return; }
+  wadah.innerHTML = '';
+  for (const k of karyawan) {
+    const milik = log.filter((l) => l.karyawan_id === k.id);
+    const masuk = milik.find((l) => l.jenis === 'masuk' && l.diterima);
+    const pulang = [...milik].reverse().find((l) => l.jenis === 'pulang' && l.diterima);
+    const ditolak = milik.filter((l) => !l.diterima);
+    const h = putus.get(k.id);
+    const kelas = !h ? '' : h.status === 'hadir' ? 'putus-hadir' : h.status === 'tolak' ? 'putus-tolak' : 'putus-lain';
+
+    const div = document.createElement('div');
+    div.className = `orang ${kelas}`;
+    div.dataset.id = k.id;
+    div.dataset.lengkap = masuk && pulang ? '1' : '0';
+    div.dataset.putus = h ? h.status : '';
+    const slot = (judul, l) => `
+      <div class="slot">
+        ${l?.foto_path ? `<img data-foto="${esc(l.foto_path)}" alt="selfie">` : ''}
+        <b>${judul}</b><br>${l ? jam(l.waktu_gps) : '<span class="kecil">belum absen</span>'}
+        ${l ? `<br><a target="_blank" href="https://maps.google.com/?q=${l.lat},${l.lon}">peta</a>` : ''}
+        ${l?.via === 'kiosk' ? '<span class="label-kecil">kiosk</span>' : ''}
+        ${l?.offline ? '<span class="label-kecil">terkirim telat (offline)</span>' : ''}
+      </div>`;
+    div.innerHTML = `
+      <div class="kepala"><span class="nama">${esc(k.nama)}</span><span class="kecil">${esc(k.kategori)} · ${esc(k.jabatan)}</span></div>
+      <div class="jejak">${slot('Masuk', masuk)}${slot('Pulang', pulang)}</div>
+      ${ditolak.length ? `<div class="kecil">Ditolak sistem ${ditolak.length}×: ${ditolak.map((d) => `${jam(d.waktu_gps)} ${teksAlasan(d.alasan)}`).join(' ')}</div>` : ''}
+      <div class="tombol-putus">${PILIHAN.map(([s, hk, t]) => {
+        const dipilih = h && h.status === s && Number(h.hk) === hk;
+        return `<button data-s="${s}" data-hk="${hk}" class="t-${s}${dipilih ? ' dipilih' : ''}">${t}</button>`;
+      }).join('')}</div>`;
+    div.querySelectorAll('.tombol-putus button').forEach((b) => {
+      b.onclick = () => aman(async () => {
+        await simpanPutusan([{ karyawan_id: k.id, status: b.dataset.s, hk: Number(b.dataset.hk) }], tanggal);
+        toast(`${k.nama}: ${b.textContent}`);
+        muatPersetujuan(tanggal);
+      });
+    });
+    div.querySelectorAll('img[data-foto]').forEach(async (img) => {
+      img.src = await fotoUrl(img.dataset.foto);
+      img.onclick = () => { $('#dlgFoto img').src = img.src; $('#dlgFoto').showModal(); };
+    });
+    wadah.appendChild(div);
+  }
+}
+
+// ------------------------------------------------------------------
+// Rekap & cetak
+// ------------------------------------------------------------------
+async function halRekap(el) {
+  const [periode, kategori] = await Promise.all([ambilPeriode(), ambilKategori()]);
+  if (!periode.length) { el.innerHTML = '<div class="kartu">Belum ada periode. Buat dulu di tab Periode.</div>'; return; }
+  el.innerHTML = `
+    <div class="kartu baris">
+      <label>Periode <select id="rPeriode">${periode.map((p) => `<option value="${p.id}">${esc(teksPeriode(p))}${p.ditutup ? ' (ditutup)' : ''}</option>`).join('')}</select></label>
+      <label>Kategori <select id="rKat">${kategori.map((k) => `<option value="${k.kode}">${esc(k.nama)}${k.digaji_oleh === 'hrd' ? ' (gaji HRD)' : ''}</option>`).join('')}</select></label>
+      <button id="rRekap">Cetak Rekap (A4)</button>
+      <button id="rSlip" class="kuning">Cetak Slip Gaji</button>
+    </div>
+    <div class="pratinjau"><iframe id="rFrame" style="width:100%;height:75vh;border:0"></iframe></div>`;
+  const url = (jenis) => `cetak.html?periode=${$('#rPeriode').value}&kat=${$('#rKat').value}&jenis=${jenis}${MODE_DEMO ? '&demo=1' : ''}`;
+  const segarkan = () => {
+    const kat = kategori.find((k) => k.kode === $('#rKat').value);
+    $('#rSlip').disabled = !kat.cetak_slip;
+    $('#rSlip').title = kat.cetak_slip ? '' : 'Digaji HRD — cukup rekap';
+    $('#rFrame').src = url('rekap');
+  };
+  $('#rPeriode').onchange = segarkan;
+  $('#rKat').onchange = segarkan;
+  $('#rRekap').onclick = () => window.open(url('rekap') + '&auto=1');
+  $('#rSlip').onclick = () => window.open(url('slip') + '&auto=1');
+  if (MODE_DEMO) {
+    // Demo: periode Sep untuk Hajak, Jun untuk Sabuh
+    $('#rKat').onchange = () => { $('#rPeriode').value = $('#rKat').value === 'SABUH' ? 'p-jun' : 'p-sep'; segarkan(); };
+  }
+  segarkan();
+}
+
+// ------------------------------------------------------------------
+// Admin: karyawan
+// ------------------------------------------------------------------
+async function halKaryawan(el) {
+  const [kategori, karyawan, gl] = await Promise.all([
+    ambilKategori(),
+    sb.from('absen_karyawan').select('*').order('kategori').order('urutan').order('nama').then(cek),
+    sb.rpc('absen_daftar_gl').then(cek),
+  ]);
+  const namaGL = new Map(gl.map((g) => [g.user_id, g.nama]));
+  el.innerHTML = `
+    <div class="kartu">
+      <h3 id="kJudul">Tambah karyawan</h3>
+      <form id="kForm" class="baris">
+        <input type="hidden" name="id">
+        <label>Nama <input name="nama" required></label>
+        <label>Jabatan <input name="jabatan" value="Crew Reklamasi" required></label>
+        <label>Kategori <select name="kategori">${kategori.map((k) => `<option value="${k.kode}">${esc(k.nama)}</option>`).join('')}</select></label>
+        <label>Upah/hari (kosong = default kategori) <input name="tarif_harian" type="number" min="0" step="1000"></label>
+        <label>GL penanggung jawab <select name="gl_user"><option value="">Semua GL</option>${gl.map((g) => `<option value="${g.user_id}">${esc(g.nama)}</option>`).join('')}</select></label>
+        <label>Urutan <input name="urutan" type="number" value="100"></label>
+        <label>Mulai kerja <input name="tgl_mulai" type="date"></label>
+        <label>Status <select name="aktif"><option value="true">Aktif</option><option value="false">Nonaktif</option></select></label>
+        <button type="submit">Simpan</button>
+        <button type="reset" class="tipis" style="color:var(--abu)">Batal</button>
+      </form>
+    </div>
+    <div class="kartu" style="overflow:auto">
+      <table class="data"><thead><tr><th>Nama</th><th>Jabatan</th><th>Kategori</th><th class="r">Upah/hari</th><th>GL</th><th>HP & wajah</th><th>Status</th><th></th></tr></thead>
+      <tbody>${karyawan.map((k) => `
+        <tr>
+          <td>${esc(k.nama)}</td><td>${esc(k.jabatan)}</td><td>${esc(k.kategori)}</td>
+          <td class="r">${k.tarif_harian ? Number(k.tarif_harian).toLocaleString('id-ID') : '<span class="kecil">default</span>'}</td>
+          <td>${esc(namaGL.get(k.gl_user) || 'Semua')}</td>
+          <td>${k.device_id ? '<span class="label-kecil">terdaftar</span>' : '<span class="label-kecil bahaya">belum</span>'}</td>
+          <td>${k.aktif ? 'Aktif' : 'Nonaktif'}</td>
+          <td style="white-space:nowrap"><button class="tipis" data-ubah="${k.id}" style="color:var(--hijau2)">Ubah</button>
+            ${k.device_id ? `<button class="tipis" data-lepas="${k.id}" style="color:var(--merah)">Lepas HP</button>` : ''}</td>
+        </tr>`).join('')}</tbody></table>
+      <p class="kecil">HP & wajah karyawan didaftarkan lewat aplikasi Android oleh admin/GL. "Lepas HP" dipakai kalau karyawan ganti HP.</p>
+    </div>`;
+  const f = $('#kForm');
+  f.onreset = () => { $('#kJudul').textContent = 'Tambah karyawan'; f.id.value = ''; };
+  f.onsubmit = (e) => aman(async () => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(f));
+    const row = { nama: d.nama.trim(), jabatan: d.jabatan.trim(), kategori: d.kategori,
+      tarif_harian: d.tarif_harian ? Number(d.tarif_harian) : null, gl_user: d.gl_user || null,
+      urutan: Number(d.urutan || 100), tgl_mulai: d.tgl_mulai || null, aktif: d.aktif === 'true' };
+    if (d.id) cek(await sb.from('absen_karyawan').update(row).eq('id', d.id));
+    else cek(await sb.from('absen_karyawan').insert(row));
+    toast('Tersimpan'); halKaryawan(el);
+  });
+  el.querySelectorAll('[data-ubah]').forEach((b) => b.onclick = () => {
+    const k = karyawan.find((x) => x.id === b.dataset.ubah);
+    $('#kJudul').textContent = `Ubah: ${k.nama}`;
+    for (const n of ['id', 'nama', 'jabatan', 'kategori', 'tarif_harian', 'urutan', 'tgl_mulai']) f[n].value = k[n] ?? '';
+    f.gl_user.value = k.gl_user || ''; f.aktif.value = String(k.aktif);
+    f.scrollIntoView({ behavior: 'smooth' });
+  });
+  el.querySelectorAll('[data-lepas]').forEach((b) => b.onclick = () => aman(async () => {
+    if (!confirm('Lepas HP & data wajah karyawan ini? Karyawan harus daftar ulang.')) return;
+    cek(await sb.from('absen_karyawan').update({ device_id: null, wajah_template: null }).eq('id', b.dataset.lepas));
+    toast('HP dilepas'); halKaryawan(el);
+  }));
+}
+
+// ------------------------------------------------------------------
+// Admin: periode
+// ------------------------------------------------------------------
+function usulanPeriode() {
+  // 26 bulan ini s.d 25 bulan depan, gaji tanggal terakhir bulan depan
+  const d = keDate(hariIni());
+  const awal = d.getUTCDate() >= 26 ? new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 26))
+                                    : new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 26));
+  const akhir = new Date(Date.UTC(awal.getUTCFullYear(), awal.getUTCMonth() + 1, 25));
+  const gaji = new Date(Date.UTC(awal.getUTCFullYear(), awal.getUTCMonth() + 2, 0));
+  return { mulai: keISO(awal), selesai: keISO(akhir), tgl_gaji: keISO(gaji) };
+}
+
+async function halPeriode(el) {
+  const periode = await ambilPeriode();
+  const u = usulanPeriode();
+  el.innerHTML = `
+    <div class="kartu">
+      <h3>Periode baru</h3>
+      <form id="pForm" class="baris">
+        <label>Mulai <input type="date" name="mulai" value="${u.mulai}" required></label>
+        <label>Selesai (cut-off) <input type="date" name="selesai" value="${u.selesai}" required></label>
+        <label>Tanggal gaji <input type="date" name="tgl_gaji" value="${u.tgl_gaji}" required></label>
+        <label>Tempat <input name="tempat" value="Hajak" required></label>
+        <button type="submit">Buat</button>
+      </form>
+      <p class="kecil">Tanggal selesai bisa dimajukan (mis. tutup tgl 21 karena gaji tgl 30). Periode yang ditutup tidak bisa diubah GL lagi.</p>
+    </div>
+    <div class="kartu"><table class="data"><thead><tr><th>Periode</th><th>Tgl gaji</th><th>Tempat</th><th>Status</th><th></th></tr></thead>
+    <tbody>${periode.map((p) => `<tr><td>${esc(teksPeriode(p))}</td><td>${p.tgl_gaji}</td><td>${esc(p.tempat)}</td>
+      <td>${p.ditutup ? 'Ditutup' : 'Berjalan'}</td>
+      <td style="white-space:nowrap"><button class="tipis" data-ubahsel="${p.id}" style="color:var(--hijau2)">Ubah selesai</button>
+      <button class="tipis" data-tutup="${p.id}" data-nilai="${!p.ditutup}" style="color:${p.ditutup ? 'var(--hijau2)' : 'var(--merah)'}">${p.ditutup ? 'Buka lagi' : 'Tutup'}</button></td></tr>`).join('')}</tbody></table></div>`;
+  $('#pForm').onsubmit = (e) => aman(async () => {
+    e.preventDefault();
+    cek(await sb.from('absen_periode').insert(Object.fromEntries(new FormData(e.target))));
+    toast('Periode dibuat'); halPeriode(el);
+  });
+  el.querySelectorAll('[data-tutup]').forEach((b) => b.onclick = () => aman(async () => {
+    cek(await sb.from('absen_periode').update({ ditutup: b.dataset.nilai === 'true' }).eq('id', b.dataset.tutup));
+    halPeriode(el);
+  }));
+  el.querySelectorAll('[data-ubahsel]').forEach((b) => b.onclick = () => aman(async () => {
+    const p = periode.find((x) => x.id === b.dataset.ubahsel);
+    const baru = prompt('Tanggal selesai baru (YYYY-MM-DD):', p.selesai);
+    if (!baru) return;
+    const tg = prompt('Tanggal gaji (YYYY-MM-DD):', p.tgl_gaji) || p.tgl_gaji;
+    cek(await sb.from('absen_periode').update({ selesai: baru, tgl_gaji: tg }).eq('id', p.id));
+    halPeriode(el);
+  }));
+}
+
+// ------------------------------------------------------------------
+// Admin: area kerja (geofence)
+// ------------------------------------------------------------------
+async function halArea(el) {
+  const area = cek(await sb.from('absen_area').select('id,nama,buffer_m,aktif,geojson').order('nama'));
+  el.innerHTML = `
+    <div class="kartu">
+      <h3>Tambah area kerja</h3>
+      <form id="aForm" class="baris">
+        <label>Nama area <input name="nama" placeholder="mis. Blok Reklamasi 2026" required></label>
+        <label>File GeoJSON (WGS84) <input type="file" name="file" accept=".geojson,.json" required></label>
+        <label>Toleransi tepi (m) <input type="number" name="buffer_m" value="30" min="0"></label>
+        <button type="submit">Simpan</button>
+      </form>
+      <p class="kecil">Ekspor polygon blok kerja dari QGIS / web GIS reklamasi sebagai GeoJSON (EPSG:4326). Absen hanya diterima kalau posisi ada di dalam salah satu area aktif.</p>
+    </div>
+    <div class="kartu"><table class="data"><thead><tr><th>Nama</th><th>Fitur</th><th class="r">Toleransi</th><th>Status</th><th></th></tr></thead>
+    <tbody>${area.map((a) => `<tr><td>${esc(a.nama)}</td><td>${a.geojson.type === 'FeatureCollection' ? a.geojson.features.length + ' polygon' : a.geojson.type}</td>
+      <td class="r">${a.buffer_m} m</td><td>${a.aktif ? 'Aktif' : 'Nonaktif'}</td>
+      <td><button class="tipis" data-a="${a.id}" data-v="${!a.aktif}" style="color:var(--hijau2)">${a.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button></td></tr>`).join('')}</tbody></table></div>`;
+  $('#aForm').onsubmit = (e) => aman(async () => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const geo = JSON.parse(await fd.get('file').text());
+    const crs = geo.crs?.properties?.name || '';
+    if (crs && !/4326|CRS84/.test(crs)) throw new Error(`GeoJSON memakai ${crs}. Ekspor ulang dengan EPSG:4326.`);
+    cek(await sb.from('absen_area').insert({ nama: fd.get('nama'), buffer_m: Number(fd.get('buffer_m') || 0), geojson: geo }));
+    toast('Area tersimpan'); halArea(el);
+  });
+  el.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => aman(async () => {
+    cek(await sb.from('absen_area').update({ aktif: b.dataset.v === 'true' }).eq('id', b.dataset.a));
+    halArea(el);
+  }));
+}
+
+// ------------------------------------------------------------------
+// Admin: pengguna & peran
+// ------------------------------------------------------------------
+async function halPengguna(el) {
+  const [pengguna, karyawan, perangkat] = await Promise.all([
+    sb.rpc('absen_daftar_pengguna').then(cek),
+    sb.from('absen_karyawan').select('id,nama').eq('aktif', true).order('nama').then(cek),
+    sb.from('absen_perangkat').select('*').order('nama').then(cek),
+  ]);
+  const namaK = new Map(karyawan.map((k) => [k.id, k.nama]));
+  el.innerHTML = `
+    <div class="kartu">
+      <h3>Beri peran</h3>
+      <form id="uForm" class="baris">
+        <label>Email akun <input type="email" name="email" required></label>
+        <label>Nama tampilan <input name="nama" required></label>
+        <label>Peran <select name="peran"><option value="karyawan">Karyawan</option><option value="gl">GL</option><option value="kiosk">HP Kiosk</option><option value="admin">Admin</option></select></label>
+        <label>Karyawan (untuk peran karyawan) <select name="karyawan"><option value="">—</option>${karyawan.map((k) => `<option value="${k.id}">${esc(k.nama)}</option>`).join('')}</select></label>
+        <button type="submit">Simpan</button>
+      </form>
+      <p class="kecil">Akun dibuat dulu di Supabase → Authentication → Add user (centang Auto Confirm). Untuk karyawan tanpa email bisa pakai email buatan, mis. <code>rondo@absen-hm.id</code>.</p>
+    </div>
+    <div class="kartu"><table class="data"><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Karyawan</th></tr></thead>
+    <tbody>${pengguna.map((p) => `<tr><td>${esc(p.nama)}</td><td>${esc(p.email)}</td><td>${esc(p.peran)}</td><td>${esc(namaK.get(p.karyawan_id) || '')}</td></tr>`).join('')}</tbody></table></div>
+    <div class="kartu">
+      <h3>HP Kiosk di area kerja</h3>
+      <form id="dForm" class="baris">
+        <label>ID perangkat (tampil di aplikasi Android) <input name="device_id" required></label>
+        <label>Nama <input name="nama" placeholder="Kiosk Blok A" required></label>
+        <button type="submit">Daftarkan</button>
+      </form>
+      <table class="data"><tbody>${perangkat.map((d) => `<tr><td>${esc(d.nama)}</td><td><code>${esc(d.device_id)}</code></td><td>${d.aktif ? 'Aktif' : 'Nonaktif'}</td></tr>`).join('')}</tbody></table>
+    </div>`;
+  $('#uForm').onsubmit = (e) => aman(async () => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    if (d.peran === 'karyawan' && !d.karyawan) throw new Error('Pilih karyawan untuk akun berperan karyawan.');
+    cek(await sb.rpc('absen_set_pengguna', { p_email: d.email, p_peran: d.peran, p_nama: d.nama,
+      p_karyawan: d.peran === 'karyawan' ? d.karyawan : null }));
+    toast('Peran disimpan'); halPengguna(el);
+  });
+  $('#dForm').onsubmit = (e) => aman(async () => {
+    e.preventDefault();
+    cek(await sb.from('absen_perangkat').insert(Object.fromEntries(new FormData(e.target))));
+    toast('Kiosk didaftarkan'); halPengguna(el);
+  });
+}
+
+// ------------------------------------------------------------------
+// Percobaan absen yang ditolak sistem
+// ------------------------------------------------------------------
+async function halDitolak(el) {
+  const sejak = keISO(new Date(Date.now() - 31 * 864e5));
+  const log = cek(await sb.from('absen_log').select('*, absen_karyawan(nama)')
+    .eq('diterima', false).gte('tanggal', sejak).order('waktu_gps', { ascending: false }).limit(300));
+  el.innerHTML = `<div class="kartu" style="overflow:auto"><h3>Absen ditolak 31 hari terakhir</h3>
+    ${log.length ? `<table class="data"><thead><tr><th>Waktu</th><th>Nama</th><th>Jenis</th><th>Alasan</th><th>Lokasi</th><th>Via</th></tr></thead><tbody>
+    ${log.map((l) => `<tr><td>${l.tanggal} ${jam(l.waktu_gps)}</td><td>${esc(l.absen_karyawan?.nama)}</td><td>${l.jenis}</td>
+      <td>${teksAlasan(l.alasan)}</td><td><a target="_blank" href="https://maps.google.com/?q=${l.lat},${l.lon}">peta</a></td><td>${l.via}</td></tr>`).join('')}
+    </tbody></table>` : '<p class="kecil">Tidak ada percobaan yang ditolak.</p>'}</div>`;
+}
+
+// ------------------------------------------------------------------
+// Admin: pengaturan (penandatangan, ukuran slip, ambang)
+// ------------------------------------------------------------------
+async function halPengaturan(el) {
+  const [ttd, setRows, kategori] = await Promise.all([
+    sb.from('absen_ttd').select('*').order('urutan').then(cek),
+    sb.from('absen_setting').select('*').then(cek),
+    ambilKategori(),
+  ]);
+  const s = Object.fromEntries(setRows.map((r) => [r.key, r.value]));
+  const kertas = s.slip_kertas || {}; const wajah = s.ambang_wajah || {}; const gps = s.ambang_gps || {};
+  el.innerHTML = `
+    <div class="kartu">
+      <h3>Ukuran kertas slip (kertas karbon)</h3>
+      <form id="sKertas" class="baris">
+        <label>Lebar (mm) <input type="number" name="lebar_mm" value="${kertas.lebar_mm}"></label>
+        <label>Tinggi (mm) <input type="number" name="tinggi_mm" value="${kertas.tinggi_mm}"></label>
+        <label>Margin (mm) <input type="number" name="margin_mm" value="${kertas.margin_mm}"></label>
+        <button type="submit">Simpan</button>
+      </form>
+      <p class="kecil">Contoh continuous form ½ halaman: 241 × 140 mm (9,5 × 5,5 inci). Di dialog cetak pilih ukuran kertas yang sama & skala 100%.</p>
+    </div>
+    <div class="kartu">
+      <h3>Ambang anti-curang</h3>
+      <form id="sAmbang" class="baris">
+        <label>Skor kemiripan wajah minimum (0–1) <input type="number" step="0.01" name="min_skor" value="${wajah.min_skor}"></label>
+        <label>Akurasi GPS maksimum (m) <input type="number" name="akurasi_max_m" value="${gps.akurasi_max_m}"></label>
+        <label>Ditandai offline jika terkirim setelah (jam) <input type="number" name="telat_kirim_jam" value="${gps.telat_kirim_jam}"></label>
+        <button type="submit">Simpan</button>
+      </form>
+    </div>
+    <div class="kartu">
+      <h3>Penandatangan rekap</h3>
+      <table class="data"><thead><tr><th>Urutan</th><th>Label</th><th>Nama</th><th>Jabatan</th><th>Kategori</th><th></th></tr></thead>
+      <tbody>${ttd.map((t) => `<tr data-id="${t.id}">
+        <td><input name="urutan" type="number" value="${t.urutan}" style="width:60px"></td>
+        <td><input name="label" value="${esc(t.label)}"></td><td><input name="nama" value="${esc(t.nama)}"></td>
+        <td><input name="jabatan" value="${esc(t.jabatan)}"></td>
+        <td><select name="kategori"><option value="">Semua</option>${kategori.map((k) => `<option value="${k.kode}" ${t.kategori === k.kode ? 'selected' : ''}>${esc(k.nama)}</option>`).join('')}</select></td>
+        <td><button class="tipis simpan-ttd" style="color:var(--hijau2)">Simpan</button></td></tr>`).join('')}</tbody></table>
+    </div>
+    <div class="kartu">
+      <h3>Kategori harian</h3>
+      <table class="data"><thead><tr><th>Kategori</th><th>Judul rekap</th><th class="r">Upah default</th><th class="r">Fee desa/orang/hari</th><th>Digaji oleh</th><th></th></tr></thead>
+      <tbody>${kategori.map((k) => `<tr data-kode="${k.kode}">
+        <td>${esc(k.nama)}</td><td><input name="judul_rekap" value="${esc(k.judul_rekap)}"></td>
+        <td><input name="tarif_default" type="number" value="${k.tarif_default}" style="width:110px"></td>
+        <td><input name="fee_desa_per_hari" type="number" value="${k.fee_desa_per_hari}" style="width:100px"></td>
+        <td>${k.digaji_oleh === 'hrd' ? 'HRD (rekap saja)' : 'Reklamasi (slip)'}</td>
+        <td><button class="tipis simpan-kat" style="color:var(--hijau2)">Simpan</button></td></tr>`).join('')}</tbody></table>
+    </div>`;
+  const simpanSetting = (key, value) => sb.from('absen_setting').upsert({ key, value }).then(cek);
+  $('#sKertas').onsubmit = (e) => aman(async () => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    await simpanSetting('slip_kertas', { lebar_mm: +d.lebar_mm, tinggi_mm: +d.tinggi_mm, margin_mm: +d.margin_mm }); toast('Tersimpan');
+  });
+  $('#sAmbang').onsubmit = (e) => aman(async () => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    await simpanSetting('ambang_wajah', { min_skor: +d.min_skor });
+    await simpanSetting('ambang_gps', { akurasi_max_m: +d.akurasi_max_m, telat_kirim_jam: +d.telat_kirim_jam }); toast('Tersimpan');
+  });
+  el.querySelectorAll('.simpan-ttd').forEach((b) => b.onclick = () => aman(async () => {
+    const tr = b.closest('tr'); const v = (n) => tr.querySelector(`[name=${n}]`).value;
+    cek(await sb.from('absen_ttd').update({ urutan: +v('urutan'), label: v('label'), nama: v('nama'), jabatan: v('jabatan'), kategori: v('kategori') || null }).eq('id', tr.dataset.id));
+    toast('Tersimpan');
+  }));
+  el.querySelectorAll('.simpan-kat').forEach((b) => b.onclick = () => aman(async () => {
+    const tr = b.closest('tr'); const v = (n) => tr.querySelector(`[name=${n}]`).value;
+    cek(await sb.from('absen_kategori').update({ judul_rekap: v('judul_rekap'), tarif_default: +v('tarif_default'), fee_desa_per_hari: +v('fee_desa_per_hari') }).eq('kode', tr.dataset.kode));
+    toast('Tersimpan');
+  }));
+}
+
+mulai();

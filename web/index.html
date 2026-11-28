@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Absen Reklamasi HM</title>
+  <link rel="stylesheet" href="css/app.css">
+  <script src="js/config.js"></script>
+</head>
+<body>
+  <header class="atas">
+    <div class="merek">Absen Reklamasi <span>PT Hamparan Mulya</span></div>
+    <div class="akun" id="akun" hidden>
+      <span id="namaAkun"></span>
+      <button class="tipis" id="btnKeluar">Keluar</button>
+    </div>
+  </header>
+
+  <!-- Login -->
+  <section id="layarLogin" class="kartu login" hidden>
+    <h2>Masuk</h2>
+    <form id="formLogin">
+      <label>Email <input type="email" name="email" required autocomplete="username"></label>
+      <label>Kata sandi <input type="password" name="password" required autocomplete="current-password"></label>
+      <button type="submit">Masuk</button>
+      <p class="pesan" id="pesanLogin"></p>
+    </form>
+    <p class="kecil">Belum ada database? Lihat contoh hasil cetak di <a href="?demo=1">mode demo</a>.</p>
+  </section>
+
+  <!-- Aplikasi -->
+  <section id="layarApp" hidden>
+    <nav class="tab" id="tab"></nav>
+    <main id="konten"></main>
+  </section>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
