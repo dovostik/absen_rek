@@ -350,7 +350,7 @@ async function halRekap(el) {
   if (!periode.length) { el.innerHTML = '<div class="kartu">Belum ada periode. Buat dulu di tab Periode.</div>'; return; }
   el.innerHTML = `
     <div class="kartu baris">
-      <label>Periode <select id="rPeriode">${periode.map((p) => `<option value="${p.id}">${esc(teksPeriode(p))}${p.ditutup ? ' (ditutup)' : ''}</option>`).join('')}</select></label>
+      <label>Periode <select id="rPeriode"></select></label>
       <label>Kategori <select id="rKat">${kategori.map((k) => `<option value="${k.kode}">${esc(k.nama)}${k.digaji_oleh === 'hrd' ? ' (gaji HRD)' : ''}</option>`).join('')}</select></label>
       <button id="rRekap">Cetak Rekap (A4)</button>
       <button id="rSlip" class="kuning">Cetak Slip Gaji</button>
@@ -359,6 +359,15 @@ async function halRekap(el) {
     </div>
     <div class="pratinjau"><iframe id="rFrame" style="width:100%;height:75vh;border:0"></iframe></div>`;
   const url = (jenis) => `cetak.html?periode=${$('#rPeriode').value}&kat=${$('#rKat').value}&jenis=${jenis}${MODE_DEMO ? '&demo=1' : ''}`;
+  // Kategori dengan periode sendiri (Enviro: 21–20) hanya melihat periodenya sendiri
+  const isiPeriode = () => {
+    const kat = kategori.find((k) => k.kode === $('#rKat').value);
+    const lama = $('#rPeriode').value;
+    const cocok = periode.filter((p) => (kat?.periode_sendiri ? p.kategori === kat.kode : !p.kategori || p.kategori === kat?.kode));
+    $('#rPeriode').innerHTML = cocok.map((p) => `<option value="${p.id}">${esc(teksPeriode(p))}${p.ditutup ? ' (ditutup)' : ''}</option>`).join('')
+      || '<option value="">— belum ada periode untuk kategori ini —</option>';
+    if (cocok.some((p) => p.id === lama)) $('#rPeriode').value = lama;
+  };
   const segarkan = () => {
     const kat = kategori.find((k) => k.kode === $('#rKat').value);
     $('#rSlip').disabled = !kat.cetak_slip;
@@ -370,15 +379,16 @@ async function halRekap(el) {
     $('#rFrame').src = url('rekap');
   };
   $('#rPeriode').onchange = segarkan;
-  $('#rKat').onchange = segarkan;
+  $('#rKat').onchange = () => { isiPeriode(); segarkan(); };
   $('#rRekap').onclick = () => window.open(url('rekap') + '&auto=1');
   $('#rSlip').onclick = () => window.open(url('slip') + '&auto=1');
   $('#rFee').onclick = () => window.open(url('fee') + '&auto=1');
   $('#rSlipFee').onclick = () => window.open(url('slipfee') + '&auto=1');
   if (MODE_DEMO) {
     // Demo: periode Sep untuk Hajak, Jun untuk Sabuh
-    $('#rKat').onchange = () => { $('#rPeriode').value = $('#rKat').value === 'SABUH' ? 'p-jun' : 'p-sep'; segarkan(); };
+    $('#rKat').onchange = () => { isiPeriode(); $('#rPeriode').value = $('#rKat').value === 'SABUH' ? 'p-jun' : 'p-sep'; segarkan(); };
   }
+  isiPeriode();
   segarkan();
 }
 
@@ -554,39 +564,52 @@ async function halKonfirmasi(el) {
 // ------------------------------------------------------------------
 // Admin: periode
 // ------------------------------------------------------------------
-function usulanPeriode() {
-  // 26 bulan ini s.d 25 bulan depan, gaji tanggal 25
+function usulanPeriode(kat) {
+  // Umum: 26 s.d 25, gaji tgl 25. Enviro: 21 s.d 20, cetak tgl 21 (ikut pengaturan kategori).
+  const hm = kat?.hari_mulai ?? 26, hs = kat?.hari_selesai ?? 25, hc = kat?.hari_cetak ?? 25;
   const d = keDate(hariIni());
-  const awal = d.getUTCDate() >= 26 ? new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 26))
-                                    : new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 26));
-  const akhir = new Date(Date.UTC(awal.getUTCFullYear(), awal.getUTCMonth() + 1, 25));
-  const gaji = new Date(Date.UTC(akhir.getUTCFullYear(), akhir.getUTCMonth(), 25));
-  return { mulai: keISO(awal), selesai: keISO(akhir), tgl_gaji: keISO(gaji) };
+  const awal = d.getUTCDate() >= hm ? new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), hm))
+                                    : new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, hm));
+  const akhir = new Date(Date.UTC(awal.getUTCFullYear(), awal.getUTCMonth() + (hs < hm ? 1 : 0), hs));
+  const cetak = new Date(Date.UTC(akhir.getUTCFullYear(), akhir.getUTCMonth() + (hc <= hs && hc !== hs ? 1 : 0), hc));
+  return { mulai: keISO(awal), selesai: keISO(akhir), tgl_gaji: keISO(cetak) };
 }
 
 async function halPeriode(el) {
-  const periode = await ambilPeriode();
+  const [periode, kategori] = await Promise.all([ambilPeriode(), ambilKategori()]);
+  const sendiri = kategori.filter((k) => k.periode_sendiri);
   const u = usulanPeriode();
+  const namaKat = (kode) => kode ? (kategori.find((k) => k.kode === kode)?.nama || kode)
+    : 'Umum (' + kategori.filter((k) => !k.periode_sendiri).map((k) => k.nama.replace('Harian ', '')).join(', ') + ')';
   el.innerHTML = `
     <div class="kartu">
       <h3>Periode baru</h3>
       <form id="pForm" class="baris">
+        <label>Untuk <select name="kategori"><option value="">${esc(namaKat(null))}</option>${sendiri.map((k) => `<option value="${k.kode}">${esc(k.nama)}</option>`).join('')}</select></label>
         <label>Mulai <input type="date" name="mulai" value="${u.mulai}" required></label>
         <label>Selesai (cut-off) <input type="date" name="selesai" value="${u.selesai}" required></label>
-        <label>Tanggal gaji <input type="date" name="tgl_gaji" value="${u.tgl_gaji}" required></label>
+        <label>Tanggal gaji / cetak <input type="date" name="tgl_gaji" value="${u.tgl_gaji}" required></label>
         <label>Tempat <input name="tempat" value="Hajak" required></label>
         <button type="submit">Buat</button>
       </form>
-      <p class="kecil">Gaji dibayar tanggal 25 setiap bulan. Tanggal selesai (cut-off) bisa dimajukan, mis. tutup tgl 21 supaya rekap sempat diproses. Periode yang ditutup tidak bisa diubah GL lagi.</p>
+      <p class="kecil">Umum (Hajak & Sabuh): 26 s.d. 25, gaji tanggal 25. ${sendiri.map((k) => `${esc(k.nama)}: tutup buku ${k.hari_mulai} s.d. ${k.hari_selesai}, dicetak tanggal ${k.hari_cetak}.`).join(' ')}
+        Tanggal selesai bisa dimajukan. Periode yang ditutup tidak bisa diubah GL lagi (hanya untuk kategori periode itu).</p>
     </div>
-    <div class="kartu"><table class="data"><thead><tr><th>Periode</th><th>Tgl gaji</th><th>Tempat</th><th>Status</th><th></th></tr></thead>
-    <tbody>${periode.map((p) => `<tr><td>${esc(teksPeriode(p))}</td><td>${p.tgl_gaji}</td><td>${esc(p.tempat)}</td>
+    <div class="kartu"><table class="data"><thead><tr><th>Untuk</th><th>Periode</th><th>Tgl gaji / cetak</th><th>Tempat</th><th>Status</th><th></th></tr></thead>
+    <tbody>${periode.map((p) => `<tr><td>${esc(namaKat(p.kategori))}</td><td>${esc(teksPeriode(p))}</td><td>${p.tgl_gaji}</td><td>${esc(p.tempat)}</td>
       <td>${p.ditutup ? 'Ditutup' : 'Berjalan'}</td>
       <td style="white-space:nowrap"><button class="tipis" data-ubahsel="${p.id}" style="color:var(--hijau2)">Ubah selesai</button>
       <button class="tipis" data-tutup="${p.id}" data-nilai="${!p.ditutup}" style="color:${p.ditutup ? 'var(--hijau2)' : 'var(--merah)'}">${p.ditutup ? 'Buka lagi' : 'Tutup'}</button></td></tr>`).join('')}</tbody></table></div>`;
-  $('#pForm').onsubmit = (e) => aman(async () => {
+  const f = $('#pForm');
+  f.kategori.onchange = () => {
+    const v = usulanPeriode(kategori.find((k) => k.kode === f.kategori.value));
+    f.mulai.value = v.mulai; f.selesai.value = v.selesai; f.tgl_gaji.value = v.tgl_gaji;
+  };
+  f.onsubmit = (e) => aman(async () => {
     e.preventDefault();
-    cek(await sb.from('absen_periode').insert(Object.fromEntries(new FormData(e.target))));
+    const d = Object.fromEntries(new FormData(e.target));
+    d.kategori = d.kategori || null;
+    cek(await sb.from('absen_periode').insert(d));
     toast('Periode dibuat'); halPeriode(el);
   });
   el.querySelectorAll('[data-tutup]').forEach((b) => b.onclick = () => aman(async () => {
