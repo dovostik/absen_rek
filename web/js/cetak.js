@@ -113,7 +113,7 @@ export function htmlRekapFee(bahan) {
   </section>`;
 }
 
-function slip({ judul, nama, jabatan, periodeTeks, besaran, notes, thp, tempatTanggal }) {
+function slip({ judul, nama, jabatan, periodeTeks, besaran, notes, thp, tempatTanggal, labelBesaran = 'Besaran Upah', labelTotal = 'Take Home Pay' }) {
   return `
   <section class="hal slip">
     <div class="judul">${esc(judul)}</div>
@@ -121,12 +121,12 @@ function slip({ judul, nama, jabatan, periodeTeks, besaran, notes, thp, tempatTa
       <tr><td>Nama</td><td>:</td><td class="b">${esc(nama)}</td></tr>
       <tr><td>Jabatan</td><td>:</td><td>${esc(jabatan)}</td></tr>
       <tr><td>Periode</td><td>:</td><td>${esc(periodeTeks)}</td></tr>
-      <tr><td>Besaran Upah</td><td>:</td><td>${esc(besaran)}</td></tr>
+      <tr><td>${esc(labelBesaran)}</td><td>:</td><td>${esc(besaran)}</td></tr>
       ${notes.map((x) => `<tr><td class="i">Note</td><td>:</td><td class="i">${x}</td></tr>`).join('')}
     </table>
     <div class="bawah">
       <div class="kiri">
-        <div>Take Home Pay</div>
+        <div>${esc(labelTotal)}</div>
         <div class="oval"><span>Rp</span><span>${angka(thp)}</span></div>
       </div>
       <div class="kanan">
@@ -138,13 +138,14 @@ function slip({ judul, nama, jabatan, periodeTeks, besaran, notes, thp, tempatTa
   </section>`;
 }
 
-export function htmlSlip(bahan) {
+export function htmlSlip(bahan, { hanyaFee = false } = {}) {
   const { periode, kategori } = bahan;
   const r = hitungRekap(bahan);
   const periodeTeks = teksPeriode(periode);
   const tempatTanggal = teksTempatTanggal(periode);
+  if (hanyaFee && !r.fee) return `<section class="hal slip"><p>${esc(kategori.nama)} tidak memakai fee.</p></section>`;
 
-  const slips = r.baris.map((b) => slip({
+  const slips = hanyaFee ? [] : r.baris.map((b) => slip({
     judul: 'SLIP GAJI HARIAN',
     nama: b.nama,
     jabatan: b.jabatan,
@@ -163,11 +164,16 @@ export function htmlSlip(bahan) {
     slips.push(slip({
       judul: 'SLIP FEE TENAGA KERJA',
       nama: r.fee.penerima || '-',
-      jabatan: `Fee tenaga kerja ${kategori.nama}`,
+      jabatan: `Penerima fee tenaga kerja ${kategori.nama}`,
       periodeTeks,
-      besaran: `${rupiah(r.fee.harga)}/Orang/Hari`,
-      notes: [`Jumlah hari kerja warga <span class="jarak">${angka(r.fee.jumlahHari)}</span> Hari`],
+      besaran: `${rupiah(r.fee.harga)}/Orang/Hari Masuk`,
+      notes: [
+        `Jumlah tenaga kerja <span class="jarak">${angka(r.fee.baris.filter((b) => b.hk > 0).length)}</span> Orang`,
+        `Total hari masuk <span class="jarak">${angka(r.fee.jumlahHari)}</span> Hari × ${rupiah(r.fee.harga)} = ${rupiah(r.fee.total)}`,
+      ],
       thp: r.fee.total,
+      labelBesaran: 'Besaran Fee',
+      labelTotal: 'Total Diterima',
       tempatTanggal,
     }));
   }

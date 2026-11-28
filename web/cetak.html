@@ -21,7 +21,7 @@
     import { teksPeriode } from './js/rekap.js';
 
     const q = new URLSearchParams(location.search);
-    const jenis = ['slip', 'fee'].includes(q.get('jenis')) ? q.get('jenis') : 'rekap';
+    const jenis = ['slip', 'fee', 'slipfee'].includes(q.get('jenis')) ? q.get('jenis') : 'rekap';
     const info = document.getElementById('info');
 
     try {
@@ -34,10 +34,10 @@
       if (jenis === 'slip' && !bahan.kategori.cetak_slip) {
         throw new Error(`${bahan.kategori.nama} digaji oleh HRD — tidak ada slip, cukup rekap.`);
       }
-      document.getElementById('halaman').textContent = cssHalaman(jenis, bahan.setting);
-      document.getElementById('isi').innerHTML = jenis === 'rekap' ? htmlRekap(bahan) : jenis === 'fee' ? htmlRekapFee(bahan) : htmlSlip(bahan);
-      document.title = `${{ rekap: 'Rekap', fee: 'Rekap Fee', slip: 'Slip' }[jenis]} ${bahan.kategori.nama} ${teksPeriode(bahan.periode)}`;
-      info.textContent = `${{ rekap: 'Rekap absen (A4 landscape)', fee: 'Rekap fee (A4 portrait)', slip: 'Slip gaji per orang' }[jenis]} · ${bahan.kategori.nama} · ${teksPeriode(bahan.periode)}`;
+      document.getElementById('halaman').textContent = cssHalaman(jenis === 'slipfee' ? 'slip' : jenis, bahan.setting);
+      document.getElementById('isi').innerHTML = jenis === 'rekap' ? htmlRekap(bahan) : jenis === 'fee' ? htmlRekapFee(bahan) : htmlSlip(bahan, { hanyaFee: jenis === 'slipfee' });
+      document.title = `${{ rekap: 'Rekap', fee: 'Rekap Fee', slip: 'Slip', slipfee: 'Slip Fee' }[jenis]} ${bahan.kategori.nama} ${teksPeriode(bahan.periode)}`;
+      info.textContent = `${{ rekap: 'Rekap absen (A4 landscape)', fee: 'Rekap fee (A4 portrait)', slip: 'Slip gaji per orang', slipfee: 'Slip fee (K3/3)' }[jenis]} · ${bahan.kategori.nama} · ${teksPeriode(bahan.periode)}`;
       if (q.has('auto')) setTimeout(() => print(), 300);
     } catch (e) {
       info.textContent = 'Gagal: ' + e.message;

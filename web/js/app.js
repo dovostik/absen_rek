@@ -355,6 +355,7 @@ async function halRekap(el) {
       <button id="rRekap">Cetak Rekap (A4)</button>
       <button id="rSlip" class="kuning">Cetak Slip Gaji</button>
       <button id="rFee" class="tipis" style="color:var(--hijau2)">Cetak Rekap Fee</button>
+      <button id="rSlipFee" class="tipis" style="color:var(--hijau2)">Slip Fee</button>
     </div>
     <div class="pratinjau"><iframe id="rFrame" style="width:100%;height:75vh;border:0"></iframe></div>`;
   const url = (jenis) => `cetak.html?periode=${$('#rPeriode').value}&kat=${$('#rKat').value}&jenis=${jenis}${MODE_DEMO ? '&demo=1' : ''}`;
@@ -364,6 +365,8 @@ async function halRekap(el) {
     $('#rSlip').title = kat.cetak_slip ? '' : 'Digaji HRD — cukup rekap';
     $('#rFee').hidden = !(Number(kat.fee_desa_per_hari) > 0);
     $('#rFee').textContent = `Cetak Rekap Fee${kat.penerima_fee ? ' — ' + kat.penerima_fee : ''}`;
+    $('#rSlipFee').hidden = $('#rFee').hidden;
+    $('#rSlipFee').textContent = `Slip ${kat.penerima_fee || 'Fee'}`;
     $('#rFrame').src = url('rekap');
   };
   $('#rPeriode').onchange = segarkan;
@@ -371,6 +374,7 @@ async function halRekap(el) {
   $('#rRekap').onclick = () => window.open(url('rekap') + '&auto=1');
   $('#rSlip').onclick = () => window.open(url('slip') + '&auto=1');
   $('#rFee').onclick = () => window.open(url('fee') + '&auto=1');
+  $('#rSlipFee').onclick = () => window.open(url('slipfee') + '&auto=1');
   if (MODE_DEMO) {
     // Demo: periode Sep untuk Hajak, Jun untuk Sabuh
     $('#rKat').onchange = () => { $('#rPeriode').value = $('#rKat').value === 'SABUH' ? 'p-jun' : 'p-sep'; segarkan(); };
