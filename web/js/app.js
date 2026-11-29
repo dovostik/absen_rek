@@ -65,9 +65,9 @@ $('#formLogin').onsubmit = async (e) => {
 $('#btnKeluar').onclick = async () => { if (sb) await sb.auth.signOut(); location.href = 'index.html'; };
 
 const TAB = {
-  gl: [['Persetujuan', halPersetujuan], ['Karyawan', halKaryawan], ['Verifikasi Wajah', halVerifikasiWajah], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
-  spv: [['Konfirmasi Crew', halKonfirmasi], ['Karyawan', halKaryawan], ['Verifikasi Wajah', halVerifikasiWajah], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
-  admin: [['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Konfirmasi Crew', halKonfirmasi], ['Verifikasi Wajah', halVerifikasiWajah], ['HP Kiosk', halKiosk], ['Periode', halPeriode],
+  gl: [['Persetujuan', halPersetujuan], ['Daftar Hadir', halDaftarHadir], ['Karyawan', halKaryawan], ['Verifikasi Wajah', halVerifikasiWajah], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
+  spv: [['Konfirmasi Crew', halKonfirmasi], ['Daftar Hadir', halDaftarHadir], ['Karyawan', halKaryawan], ['Verifikasi Wajah', halVerifikasiWajah], ['Rekap & Cetak', halRekap], ['Percobaan Ditolak', halDitolak]],
+  admin: [['Daftar Hadir', halDaftarHadir], ['Rekap & Cetak', halRekap], ['Karyawan', halKaryawan], ['Konfirmasi Crew', halKonfirmasi], ['Verifikasi Wajah', halVerifikasiWajah], ['HP Kiosk', halKiosk], ['Periode', halPeriode],
           ['Area Kerja', halArea], ['Pengguna', halPengguna], ['Percobaan Ditolak', halDitolak], ['Pengaturan', halPengaturan]],
   demo: [['Rekap & Cetak', halRekap]],
 };
@@ -140,6 +140,55 @@ function tampilkanApp() {
     if (e.data?.jenis === 'buka-tab') [...nav.querySelectorAll('button')].find((b) => b.dataset.judul === TAB_NOTIF[e.data.tab])?.click();
     segarkanPenanda();
   });
+}
+
+// ------------------------------------------------------------------
+// Daftar hadir (lihat saja): siapa yang sudah absen hari ini & statusnya
+// ------------------------------------------------------------------
+async function halDaftarHadir(el) {
+  el.innerHTML = `
+    <div class="kartu baris">
+      <label>Tanggal <input type="date" id="dhTgl" value="${hariIni()}"></label>
+      <button id="dhMuat" class="tipis" style="color:var(--hijau2)">Muat ulang</button>
+      <span class="kecil" id="dhRingkas"></span>
+    </div>
+    <div class="kartu" style="overflow-x:auto"><table class="data" id="dhTabel"></table>
+      <p class="kecil">IN/OUT = absen yang <b>berhasil</b> dari kiosk. "Ditolak sistem" = percobaan yang gagal (wajah tidak cocok, di luar area, dll.).
+      Halaman diperbarui otomatis setiap 30 detik.</p></div>`;
+  const muat = async () => {
+    const tgl = $('#dhTgl').value;
+    const [kar, log, harian] = await Promise.all([
+      sb.from('absen_karyawan').select('id,nama,kategori,wajah_template,wajah_terverifikasi').eq('aktif', true).order('kategori').order('urutan').order('nama').then(cek),
+      sb.from('absen_log').select('karyawan_id,jenis,waktu_gps,diterima,alasan,telat_menit,pulang_cepat_menit').eq('tanggal', tgl).order('waktu_gps').then(cek),
+      sb.from('absen_harian').select('karyawan_id,status,otomatis').eq('tanggal', tgl).then(cek),
+    ]);
+    const putus = new Map(harian.map((h) => [h.karyawan_id, h]));
+    const STATUS = { hadir: 'Hadir', off: 'Off', izin: 'Izin', sakit: 'Sakit', alpa: 'Alpa', tolak: 'Ditolak GL' };
+    let nIn = 0, nOut = 0;
+    $('#dhTabel').innerHTML = `<thead><tr><th>Nama</th><th>Kategori</th><th>IN</th><th>OUT</th><th>Keterangan</th><th>Status hari ini</th></tr></thead><tbody>${kar.map((k) => {
+      const milik = log.filter((l) => l.karyawan_id === k.id);
+      const masuk = milik.find((l) => l.jenis === 'masuk' && l.diterima);
+      const pulang = [...milik].reverse().find((l) => l.jenis === 'pulang' && l.diterima);
+      const gagal = milik.filter((l) => !l.diterima);
+      if (masuk) nIn++; if (pulang) nOut++;
+      const h = putus.get(k.id);
+      const ket = [
+        masuk?.telat_menit > 0 ? `<span class="label-kecil bahaya">telat ${masuk.telat_menit} mnt</span>` : '',
+        pulang?.pulang_cepat_menit > 0 ? `<span class="label-kecil bahaya">pulang cepat ${pulang.pulang_cepat_menit} mnt</span>` : '',
+        !k.wajah_template ? '<span class="label-kecil">belum registrasi wajah</span>' : !k.wajah_terverifikasi ? '<span class="label-kecil bahaya">wajah menunggu verifikasi</span>' : '',
+        gagal.length ? `<span class="kecil">Ditolak sistem: ${gagal.map((g) => `${jam(g.waktu_gps)} ${g.jenis === 'masuk' ? 'IN' : 'OUT'} ${teksAlasan(g.alasan)}`).join(' ')}</span>` : '',
+      ].join(' ');
+      const st = h ? `<b style="color:${h.status === 'hadir' ? 'var(--hijau2)' : '#b45309'}">${STATUS[h.status] || h.status}</b>${h.otomatis ? ' <span class="kecil">(otomatis)</span>' : ''}`
+        : masuk || pulang ? '<span style="color:#1d4ed8">Menunggu GL</span>' : '<span class="kecil">belum absen</span>';
+      return `<tr><td><b>${esc(k.nama)}</b></td><td class="kecil">${esc(k.kategori)}</td>
+        <td>${masuk ? `✅ ${jam(masuk.waktu_gps)}` : '—'}</td><td>${pulang ? `✅ ${jam(pulang.waktu_gps)}` : '—'}</td><td>${ket}</td><td>${st}</td></tr>`;
+    }).join('')}</tbody>`;
+    $('#dhRingkas').textContent = `${nIn} dari ${kar.length} crew sudah IN · ${nOut} sudah OUT`;
+  };
+  $('#dhMuat').onclick = () => aman(muat);
+  $('#dhTgl').onchange = () => aman(muat);
+  await muat();
+  const t = setInterval(() => { if (!document.body.contains($('#dhTabel'))) return clearInterval(t); muat().catch(() => {}); }, 30000);
 }
 
 // ------------------------------------------------------------------

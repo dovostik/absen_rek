@@ -46,15 +46,14 @@ export async function ambilBahanRekap(periodeId, kodeKategori) {
   }
   const periode = cek(await sb.from('absen_periode').select('*').eq('id', periodeId).single());
   const kategori = cek(await sb.from('absen_kategori').select('*').eq('kode', kodeKategori).single());
+  // Hanya crew aktif yang masuk rekap & slip (crew nonaktif/dihapus tidak dicetak)
   const semuaKaryawan = cek(await sb.from('absen_karyawan').select('*')
-    .eq('kategori', kodeKategori).order('urutan').order('nama'));
+    .eq('kategori', kodeKategori).eq('aktif', true).order('urutan').order('nama'));
   const harian = semuaKaryawan.length ? cek(await sb.from('absen_harian')
     .select('karyawan_id,tanggal,status,hk,telat_menit')
     .in('karyawan_id', semuaKaryawan.map((k) => k.id))
     .gte('tanggal', periode.mulai).lte('tanggal', periode.selesai)) : [];
-  // Karyawan nonaktif tetap muncul kalau punya data di periode ini
-  const punyaData = new Set(harian.map((h) => h.karyawan_id));
-  const karyawan = semuaKaryawan.filter((k) => k.aktif || punyaData.has(k.id));
+  const karyawan = semuaKaryawan;
   const ttd = cek(await sb.from('absen_ttd').select('*').order('urutan'))
     .filter((t) => !t.kategori || t.kategori === kodeKategori);
   const setting = await ambilSetting();
