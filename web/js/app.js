@@ -1,4 +1,5 @@
 // Aplikasi web Absen Reklamasi — halaman GL (persetujuan) & Admin
+import { TAB_NOTIF, aktifkanNotif, matikanNotif, statusNotif, hitungMenunggu } from './notif.js';
 import { sb, MODE_DEMO, ambilKategori, ambilPeriode } from './data.js';
 import { teksPeriode, keISO, keDate } from './rekap.js';
 
@@ -71,6 +72,44 @@ const TAB = {
   demo: [['Rekap & Cetak', halRekap]],
 };
 
+async function pasangTombolNotif() {
+  if (MODE_DEMO || !['admin', 'spv', 'gl'].includes(saya.peran)) return;
+  const b = $('#btnNotif');
+  const segarkan = async () => {
+    const st = await statusNotif();
+    b.hidden = st === 'tidak_didukung';
+    b.textContent = st === 'aktif' ? '🔔 Notifikasi aktif' : st === 'diblokir' ? '🔕 Notifikasi diblokir' : '🔔 Aktifkan notifikasi';
+    b.dataset.st = st;
+  };
+  b.onclick = () => aman(async () => {
+    if (b.dataset.st === 'aktif') {
+      if (!confirm('Matikan notifikasi di perangkat ini?')) return;
+      await matikanNotif(); toast('Notifikasi dimatikan di perangkat ini.');
+    } else if (b.dataset.st === 'diblokir') {
+      alert('Notifikasi diblokir browser. Buka ikon gembok/ⓘ di samping alamat situs → Notifikasi → Izinkan, lalu muat ulang.');
+    } else {
+      await aktifkanNotif(); toast('Notifikasi aktif. Anda akan diberi tahu bila ada yang perlu disetujui.');
+    }
+    await segarkan();
+  });
+  await segarkan();
+}
+
+// Angka penanda (badge) di tab yang ada permintaan persetujuan
+async function segarkanPenanda() {
+  if (MODE_DEMO || !TAB[saya.peran]) return;
+  try {
+    const n = await hitungMenunggu(saya.peran, saya.uid);
+    $('#tab').querySelectorAll('button').forEach((b) => {
+      const jml = n[b.dataset.judul] || 0;
+      b.innerHTML = esc(b.dataset.judul) + (jml ? ` <span class="penanda">${jml}</span>` : '');
+    });
+    const total = Object.values(n).reduce((a, x) => a + x, 0);
+    document.title = (total ? `(${total}) ` : '') + 'Absen Reklamasi';
+    if ('setAppBadge' in navigator) (total ? navigator.setAppBadge(total) : navigator.clearAppBadge()).catch(() => {});
+  } catch (_) { /* abaikan */ }
+}
+
 function tampilkanApp() {
   $('#layarLogin').hidden = true;
   $('#layarApp').hidden = false;
@@ -83,12 +122,23 @@ function tampilkanApp() {
   }
   const nav = $('#tab');
   nav.innerHTML = '';
+  const awal = TAB_NOTIF[new URLSearchParams(location.search).get('tab')];
   daftar.forEach(([judul, fn], i) => {
     const b = document.createElement('button');
     b.textContent = judul;
-    b.onclick = () => { nav.querySelectorAll('button').forEach((x) => x.classList.remove('aktif')); b.classList.add('aktif'); aman(() => fn($('#konten'))); };
+    b.dataset.judul = judul;
+    b.onclick = () => { nav.querySelectorAll('button').forEach((x) => x.classList.remove('aktif')); b.classList.add('aktif'); aman(async () => { await fn($('#konten')); segarkanPenanda(); }); };
     nav.appendChild(b);
-    if (i === 0) b.click();
+  });
+  const pilih = [...nav.querySelectorAll('button')].find((b) => b.dataset.judul === awal) || nav.querySelector('button');
+  pilih?.click();
+  pasangTombolNotif();
+  segarkanPenanda();
+  setInterval(segarkanPenanda, 60000);
+  addEventListener('focus', segarkanPenanda);
+  navigator.serviceWorker?.addEventListener('message', (e) => {
+    if (e.data?.jenis === 'buka-tab') [...nav.querySelectorAll('button')].find((b) => b.dataset.judul === TAB_NOTIF[e.data.tab])?.click();
+    segarkanPenanda();
   });
 }
 

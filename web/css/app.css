@@ -65,3 +65,5 @@ dialog { border: 0; border-radius: 10px; padding: 0; max-width: 92vw; }
 dialog img { display: block; max-width: 92vw; max-height: 85vh; }
 .orang .foto-daftar { width: 34px; height: 34px; object-fit: cover; border-radius: 50%; vertical-align: middle; margin-right: 8px; cursor: zoom-in; }
 [hidden] { display: none !important; }
+
+.penanda { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: #e11d48; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
