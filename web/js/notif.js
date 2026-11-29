@@ -40,9 +40,16 @@ export async function aktifkanNotif() {
   if (error || !kunci) throw new Error('Kunci notifikasi server belum siap.');
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {
+    const daftar = () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keBytes(kunci) });
     try {
-      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keBytes(kunci) });
+      // Percobaan pertama kadang gagal saat layanan push HP baru bangun → coba lagi sekali
+      sub = await daftar().catch(async () => { await new Promise((r) => setTimeout(r, 2500)); return daftar(); });
     } catch (e) {
+      if (/push service/i.test(e.message)) {
+        throw new Error('Layanan notifikasi Google di HP ini tidak bisa dihubungi (push service error). '
+          + 'Coba: matikan VPN/AdBlock/DNS pribadi, ganti WiFi ↔ data seluler, perbarui Google Play Services & Chrome, '
+          + 'lalu tekan Aktifkan notifikasi lagi.');
+      }
       throw new Error('Browser menolak pendaftaran notifikasi. Pakai Chrome biasa (bukan mode penyamaran), '
         + 'izinkan notifikasi untuk situs ini, dan pastikan ada internet. (' + e.message + ')');
     }
