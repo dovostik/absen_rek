@@ -825,7 +825,7 @@ async function halPengaturan(el) {
         <label>Margin (mm) <input type="number" name="margin_mm" value="${kertas.margin_mm}"></label>
         <button type="submit">Simpan</button>
       </form>
-      <p class="kecil">Kertas slip: continuous form K3/3 (bagi 3) = 241 × 93 mm (9,5 × 11/3 inci). Di dialog cetak pilih ukuran kertas yang sama & skala 100%. Rekap dicetak A4 landscape.</p>
+      <p class="kecil">Kertas slip: continuous form lebar 9,5 inci × tinggi ±14 cm = 241 × 140 mm. Ukuran huruf otomatis menyesuaikan tinggi kertas. Di dialog cetak pilih ukuran kertas yang sama & skala 100%. Rekap dicetak A4 landscape.</p>
     </div>
     <div class="kartu">
       <h3>Jam kerja</h3>

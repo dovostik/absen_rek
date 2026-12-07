@@ -186,7 +186,10 @@ export function htmlSlip(bahan, { hanyaFee = false } = {}) {
 export function cssHalaman(jenis, setting) {
   if (jenis === 'rekap') return '@page { size: A4 landscape; margin: 10mm 8mm; }';
   if (jenis === 'fee') return '@page { size: A4 landscape; margin: 10mm 8mm; }';
-  const k = setting.slip_kertas || { lebar_mm: 241, tinggi_mm: 93, margin_mm: 4 };
+  const k = setting.slip_kertas || { lebar_mm: 241, tinggi_mm: 140, margin_mm: 5 };
+  const tinggi = k.tinggi_mm - 2 * k.margin_mm - 0.5;
+  // Huruf ikut tinggi kertas: ±12 pt untuk kertas 14 cm, tidak kurang dari 9,5 pt
+  const huruf = Math.max(9.5, Math.min(13, tinggi * 0.093)).toFixed(1);
   return `@page { size: ${k.lebar_mm}mm ${k.tinggi_mm}mm; margin: ${k.margin_mm}mm; }
-          .slip { width: ${k.lebar_mm - 2 * k.margin_mm}mm; height: ${k.tinggi_mm - 2 * k.margin_mm - 0.5}mm; }`;
+          .slip { width: ${k.lebar_mm - 2 * k.margin_mm}mm; height: ${tinggi}mm; font-size: ${huruf}pt; }`;
 }

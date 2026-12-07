@@ -1,5 +1,5 @@
 // Unduh PDF dengan ukuran kertas pasti (tidak bergantung pengaturan printer/browser):
-// rekap & rekap bantuan transport → A4 landscape; slip → ukuran slip (default K3/3 241 × 93 mm).
+// rekap & rekap bantuan transport → A4 landscape; slip → ukuran slip (default 241 × 140 mm).
 const muatSkrip = (src) => new Promise((ok, gagal) => {
   if (document.querySelector(`script[src="${src}"]`)) return ok();
   const s = document.createElement('script');
@@ -9,7 +9,7 @@ const muatSkrip = (src) => new Promise((ok, gagal) => {
 
 export function ukuranKertas(jenis, setting) {
   if (jenis === 'slip' || jenis === 'slipfee') {
-    const k = setting?.slip_kertas || { lebar_mm: 241, tinggi_mm: 93, margin_mm: 4 };
+    const k = setting?.slip_kertas || { lebar_mm: 241, tinggi_mm: 140, margin_mm: 5 };
     return { w: Number(k.lebar_mm), h: Number(k.tinggi_mm), margin: Number(k.margin_mm), skala: 4 };
   }
   return { w: 297, h: 210, margin: 0, skala: 2.5 }; // A4 landscape
