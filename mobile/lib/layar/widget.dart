@@ -87,7 +87,8 @@ class BarisRiwayat extends StatelessWidget {
   Widget build(BuildContext context) {
     final it = item;
     final (ikon, warna, ket) = switch (it.status) {
-      'menunggu' => (Icons.schedule, Colors.amber.shade800, 'Belum terkirim'),
+      'menunggu' => (Icons.schedule, Colors.amber.shade800,
+          'Tersimpan di HP, belum terkirim${it.percobaan > 0 ? ' (dicoba ${it.percobaan}×)' : ''}'),
       'gagal' => (Icons.error_outline, Colors.red, it.pesan ?? 'Gagal'),
       _ => it.diterima == true
           ? (Icons.check_circle, Colors.green, 'Diterima')

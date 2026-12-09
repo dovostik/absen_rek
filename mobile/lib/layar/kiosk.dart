@@ -232,6 +232,14 @@ class _LayarKioskState extends State<LayarKiosk> {
   }
 
   // ---------------- menu ----------------
+  Future<void> _bukaBelumTerkirim() async {
+    _batasMode?.cancel();
+    setState(() { _mode = null; _aktif = false; });
+    Antrean.i.kirim();
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const _LayarBelumTerkirim()));
+    if (mounted) setState(() => _aktif = true);
+  }
+
   Future<void> _menu() async {
     _batasMode?.cancel();
     setState(() { _aktif = false; _mode = null; });
@@ -306,10 +314,38 @@ class _LayarKioskState extends State<LayarKiosk> {
                 listenable: Antrean.i,
                 builder: (_, _) => Antrean.i.jumlahMenunggu == 0
                     ? const Icon(Icons.cloud_done, color: Colors.white54)
-                    : Chip(avatar: const Icon(Icons.cloud_off, size: 18), label: Text('${Antrean.i.jumlahMenunggu}')),
+                    : Chip(avatar: const Icon(Icons.cloud_upload, size: 18), label: Text('${Antrean.i.jumlahMenunggu}')),
               ),
               IconButton(onPressed: _menu, icon: const Icon(Icons.menu, color: Colors.white, size: 30)),
             ]),
+          ),
+          // Absen yang tersimpan di HP & belum sampai server: selalu terlihat sampai terkirim
+          ListenableBuilder(
+            listenable: Antrean.i,
+            builder: (_, _) {
+              final n = Antrean.i.jumlahMenunggu;
+              if (n == 0) return const SizedBox.shrink();
+              return Material(
+                color: const Color(0xFFFFE0B2),
+                child: InkWell(
+                  onTap: () => _bukaBelumTerkirim(),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Row(children: [
+                      Antrean.i.sedangKirim
+                          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                          : const Icon(Icons.save, color: Color(0xFFE65100)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text('$n absen tersimpan aman di HP, belum terkirim ke server. '
+                            'Terkirim otomatis saat ada internet — ketuk untuk lihat.',
+                            style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF5D2E00))),
+                      ),
+                    ]),
+                  ),
+                ),
+              );
+            },
           ),
           if (peringatan != null)
             Container(
@@ -507,6 +543,36 @@ class _LayarKioskState extends State<LayarKiosk> {
       ),
     );
   }
+}
+
+class _LayarBelumTerkirim extends StatelessWidget {
+  const _LayarBelumTerkirim();
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Absen belum terkirim')),
+        body: ListenableBuilder(
+          listenable: Antrean.i,
+          builder: (_, _) {
+            final daftar = Antrean.i.belumTerkirim;
+            if (daftar.isEmpty) {
+              return const Center(child: Text('Semua absen sudah terkirim ke server ✓', style: TextStyle(fontSize: 18)));
+            }
+            return ListView(padding: const EdgeInsets.all(12), children: [
+              const Card(
+                color: Color(0xFFFFF3E0),
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('Absen di bawah ini sudah tercatat dan tersimpan di HP ini (jam & foto saat absen). '
+                      'Data tidak akan hilang dan dikirim otomatis begitu ada internet.\n'
+                      'Jangan uninstall aplikasi atau hapus data aplikasi sebelum semuanya terkirim.'),
+                ),
+              ),
+              const StatusAntrean(),
+              ...daftar.map((e) => BarisRiwayat(item: e, tampilNama: true)),
+            ]);
+          },
+        ),
+      );
 }
 
 class _LayarRiwayat extends StatelessWidget {

@@ -82,7 +82,8 @@ class _GerbangState extends State<Gerbang> with WidgetsBindingObserver {
     _koneksi = Connectivity().onConnectivityChanged.listen((hasil) {
       if (!hasil.contains(ConnectivityResult.none)) _sinkron();
     });
-    _berkala = Timer.periodic(const Duration(minutes: 3), (_) => _sinkron());
+    // Tiap 1 menit: kirim absen yang tertahan & segarkan data crew
+    _berkala = Timer.periodic(const Duration(minutes: 1), (_) => _sinkron());
     Sesi.deviceId().then((d) => setState(() => _deviceId = d));
     _mulai();
   }
@@ -107,8 +108,10 @@ class _GerbangState extends State<Gerbang> with WidgetsBindingObserver {
   }
 
   Future<void> _sinkron() async {
-    await DataKiosk.i.segarkan();
-    await Antrean.i.kirim();
+    // Kirim absen dulu (paling penting), lalu segarkan data; galat satu tidak menghentikan yang lain
+    try { await Antrean.i.kirim(); } catch (_) {}
+    try { await DataKiosk.i.segarkan().timeout(const Duration(seconds: 30)); } catch (_) {}
+    try { await Antrean.i.kirim(); } catch (_) {}
     if (mounted) setState(() {});
   }
 

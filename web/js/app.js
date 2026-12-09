@@ -152,6 +152,7 @@ async function halDaftarHadir(el) {
       <button id="dhMuat" class="tipis" style="color:var(--hijau2)">Muat ulang</button>
       <span class="kecil" id="dhRingkas"></span>
     </div>
+    <div class="kartu" id="dhKiosk" hidden></div>
     <div class="kartu" style="overflow-x:auto"><table class="data" id="dhTabel"></table>
       <p class="kecil">IN/OUT = absen yang <b>berhasil</b> dari kiosk. "Ditolak sistem" = percobaan yang gagal (wajah tidak cocok, di luar area, dll.).
       Halaman diperbarui otomatis setiap 30 detik.</p></div>`;
@@ -184,6 +185,18 @@ async function halDaftarHadir(el) {
         <td>${masuk ? `✅ ${jam(masuk.waktu_gps)}` : '—'}</td><td>${pulang ? `✅ ${jam(pulang.waktu_gps)}` : '—'}</td><td>${ket}</td><td>${st}</td></tr>`;
     }).join('')}</tbody>`;
     $('#dhRingkas').textContent = `${nIn} dari ${kar.length} crew sudah IN · ${nOut} sudah OUT`;
+    // Status HP kiosk: kapan terakhir tersambung ke server (absen yang belum terkirim tertahan di HP)
+    const { data: hp } = await sb.from('absen_perangkat').select('nama,device_id,terakhir_aktif').eq('aktif', true);
+    if (hp?.length) {
+      $('#dhKiosk').hidden = false;
+      $('#dhKiosk').innerHTML = hp.map((h) => {
+        const menit = h.terakhir_aktif ? Math.round((Date.now() - new Date(h.terakhir_aktif)) / 60000) : null;
+        const putus = menit == null || menit > 10;
+        const lalu = menit == null ? 'belum pernah' : menit < 60 ? `${menit} menit lalu` : menit < 1440 ? `${Math.floor(menit / 60)} jam ${menit % 60} menit lalu` : `${Math.floor(menit / 1440)} hari lalu`;
+        return `<div style="color:${putus ? '#b45309' : 'var(--hijau2)'}">${putus ? '⚠' : '●'} <b>Kiosk ${esc(h.nama || h.device_id)}</b>: terakhir tersambung ${h.terakhir_aktif ? jam(h.terakhir_aktif) : '—'} (${lalu})${putus
+          ? ' — kemungkinan HP tanpa internet / aplikasi tertutup. Absen yang dilakukan sejak itu tersimpan di HP dan masuk ke sini setelah HP tersambung.' : ''}</div>`;
+      }).join('');
+    }
   };
   $('#dhMuat').onclick = () => aman(muat);
   $('#dhTgl').onchange = () => aman(muat);
